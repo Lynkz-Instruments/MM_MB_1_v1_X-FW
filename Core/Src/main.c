@@ -125,10 +125,6 @@ int main(void)
     // path to react to, so it needs this explicit initial call instead.
     SyncModeConfiguration(current_mode);
 
-    // GEN1_INT (the no-motion interrupt) is an Advanced Interrupt - the BMA400's
-    // interrupt engine that serves it is disabled in low power/sleep mode, so
-    // the sensor must stay in BMA400_MODE_NORMAL continuously for it to work.
-
     // Run the first cycle immediately (heartbeat, downlink re-check, RF_TEST
     // if applicable), then arm the recurring wall-clock-aligned schedule and hand
     // off to the sequencer, which sleeps in STOP2 between scheduled/radio events.

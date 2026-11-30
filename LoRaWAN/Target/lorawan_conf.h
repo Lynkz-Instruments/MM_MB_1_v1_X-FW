@@ -170,6 +170,17 @@ extern "C" {
 #define DISABLE_LORAWAN_RX_WINDOW                       0
 
 /* USER CODE BEGIN EC */
+/*!
+ * @brief Accept any downlink frame counter (LoRaWAN 1.0.x, see LoRaMacCrypto.c)
+ * @note  1: a downlink whose FCnt is equal to or lower than the last accepted
+ *        one is accepted (if its MIC verifies) and becomes the new reference,
+ *        instead of being dropped as a replay or read as a 16-bit roll-over
+ *        (which made the MIC fail). Lets the device follow a network server
+ *        whose downlink counter was reset or that shares the session with
+ *        another LNS. Gives up downlink replay protection.
+ *        0: standard LoRaWAN behaviour.
+ */
+#define LORAMAC_RELAX_FCNT_DOWN                         1
 
 /* USER CODE END EC */
 

@@ -831,6 +831,13 @@ static bool CheckFCntDown( FCntIdentifier_t fCntID, uint32_t currentDown )
     {
         return true;
     }
+#if (defined( LORAMAC_RELAX_FCNT_DOWN ) && ( LORAMAC_RELAX_FCNT_DOWN == 1 ))
+    else if( CryptoNvm->LrWanVersion.Fields.Minor == 0 )
+    {
+        // Relaxed: any counter is accepted, the MIC still has to verify.
+        return true;
+    }
+#endif /* LORAMAC_RELAX_FCNT_DOWN */
     else
     {
         return false;
@@ -1052,6 +1059,14 @@ LoRaMacCryptoStatus_t LoRaMacCryptoGetFCntDown( FCntIdentifier_t fCntID, uint32_
         {  // Positive difference
             *currentDown = lastDown + fCntDiff;
         }
+#if (defined( LORAMAC_RELAX_FCNT_DOWN ) && ( LORAMAC_RELAX_FCNT_DOWN == 1 ))
+        else if( CryptoNvm->LrWanVersion.Fields.Minor == 0 )
+        {  // Relaxed: same or lower FCnt means the network server's counter
+           // went back (reset, other LNS), not a roll-over - keep the upper
+           // 16 bits so the MIC is checked against the counter it used.
+            *currentDown = ( lastDown & 0xFFFF0000 ) + frameFcnt;
+        }
+#endif /* LORAMAC_RELAX_FCNT_DOWN */
         else if( fCntDiff == 0 )
         {  // Duplicate FCnt value, keep the current value.
             *currentDown = lastDown;
