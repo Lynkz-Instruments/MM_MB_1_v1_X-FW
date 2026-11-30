@@ -259,14 +259,20 @@ void app_accel_get_motion_status(bool *no_motion, bool *activity)
     if (activity)  *activity  = (int_status & BMA400_ASSERTED_GEN2_INT) != 0;
 }
 
-static int8_t accel_set_odr(uint8_t odr)
+/* Selects which filter feeds the data registers (ACC_CONFIG2 data_src_reg)
+ * - and touches nothing else. The 100Hz bursts read FILT_2 (fixed 100Hz)
+ * instead of raising the ODR: the generic interrupts (GEN1/GEN2) run on
+ * FILT_1, whose rate follows the ODR, so changing it mid-measurement shrank
+ * their durations (4x) and disturbed their counters - shifting any motion
+ * transition that completed around a beacon ping. */
+static int8_t accel_set_data_src(uint8_t data_src)
 {
-    struct bma400_sensor_conf accel_conf = { .type = BMA400_ACCEL };
-    int8_t rslt = bma400_get_sensor_conf(&accel_conf, 1, &s_bma);
+    uint8_t reg = 0;
+    int8_t rslt = bma400_get_regs(BMA400_REG_ACCEL_CONFIG_2, &reg, 1, &s_bma);
     if (rslt != BMA400_OK) return rslt;
 
-    accel_conf.param.accel.odr = odr;
-    return bma400_set_sensor_conf(&accel_conf, 1, &s_bma);
+    reg = BMA400_SET_BITS(reg, BMA400_DATA_FILTER, data_src);
+    return bma400_set_regs(BMA400_REG_ACCEL_CONFIG_2, &reg, 1, &s_bma);
 }
 
 int8_t app_accel_measure_vibration_short_8mg(int16_t *x_8mg, int16_t *y_8mg, int16_t *z_8mg)
@@ -289,7 +295,7 @@ int8_t app_accel_measure_vibration_short_8mg(int16_t *x_8mg, int16_t *y_8mg, int
     int8_t rslt = bma400_set_power_mode(BMA400_MODE_NORMAL, &s_bma);
     if (rslt != BMA400_OK) return rslt;
 
-    rslt = accel_set_odr(BMA400_ODR_100HZ);
+    rslt = accel_set_data_src(BMA400_DATA_SRC_ACCEL_FILT_2);
     if (rslt != BMA400_OK) return rslt;
 
     HAL_Delay(VIBRATION_ODR_SETTLE_MS);
@@ -328,7 +334,7 @@ int8_t app_accel_measure_vibration_short_8mg(int16_t *x_8mg, int16_t *y_8mg, int
     uint16_t rms_y = (uint16_t)sqrtf((float)sq_sum_y / CALIB_VIBRATION_SAMPLE_COUNT);
     uint16_t rms_z = (uint16_t)sqrtf((float)sq_sum_z / CALIB_VIBRATION_SAMPLE_COUNT);
 
-    int8_t restore_rslt = accel_set_odr(BMA400_ODR_25HZ);
+    int8_t restore_rslt = accel_set_data_src(BMA400_DATA_SRC_ACCEL_FILT_1);
     if (restore_rslt != BMA400_OK) return restore_rslt;
 
     /* BMA400_RANGE_16G (see app_accel_init): +-16g full scale over the 12-bit

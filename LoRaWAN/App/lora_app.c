@@ -24,6 +24,7 @@
 #include "lora_app.h"
 #include "stm32_seq.h"
 #include "stm32_timer.h"
+#include "stm32_lpm.h"
 #include "utilities_def.h"
 #include "app_version.h"
 #include "lorawan_version.h"
@@ -85,7 +86,7 @@ typedef enum TxEventType_e
 
 /* IWDG monitor (see IwdgCheckTimer/OnIwdgCheckTimerEvent). hiwdg's own
  * hardware timeout (~25.6s, see MX_IWDG_Init) is far shorter than any
- * legitimate sleep_time_minutes/idle_sleep_time_minutes (minutes to days),
+ * legitimate sleep_time_minutes (minutes to days),
  * so simply refreshing on a fixed period would keep it fed forever even if
  * the app were genuinely stuck - it must only be refreshed as long as the
  * app can show *recent evidence of real progress* (IwdgMarkProgress, called
@@ -147,8 +148,8 @@ typedef enum TxEventType_e
  * DevEUI-derived delay before that cycle's work starts spreads transmissions
  * out to avoid collisions, while staying negligible against multi-minute
  * scheduling cadences. */
-#define DEV_EUI_OFFSET_SLOT_MS   400
-#define DEV_EUI_OFFSET_SLOT_COUNT 16
+#define DEV_EUI_OFFSET_SLOT_MS   375 // ~one DR0 uplink airtime (measured ~375 ms on TA)
+#define DEV_EUI_OFFSET_SLOT_COUNT 3
 
 
 /**
@@ -380,7 +381,7 @@ static bool ConfirmAgainIfChangedFurther(AppMode_t sent_mode, struct AppConfig_s
 	*        offset derived from the DevEUI (0 to DEV_EUI_OFFSET_SLOT_COUNT-1
 	*        slots of DEV_EUI_OFFSET_SLOT_MS each), so devices sharing the
 	*        same wall-clock-aligned schedule don't all transmit at the exact
-	*        same instant. Sleeps via __WFI() rather than a busy spin. No-op
+	*        same instant. Sleeps (STOP2) rather than a busy spin. No-op
 	*        (returns immediately) if the DevEUI can't be read.
 	*/
 static void DelayForDevEuiOffset(void);
@@ -620,6 +621,17 @@ static bool s_beacon_is_still = false;
 	*/
 static bool s_skip_tx_stagger = false;
 
+/**
+	* @brief Set from OnMacProcessNotify (ISR context) whenever the MAC has
+	*        work for LmHandlerProcess() - LoRaWAN_ProcessAndIdle() won't go
+	*        to sleep while it's set.
+	*/
+static volatile bool s_mac_process_pending = false;
+
+/* Wake source bounding each LoRaWAN_ProcessAndIdle() sleep. */
+static UTIL_TIMER_Object_t IdleWaitTimer;
+static bool IdleWaitTimerCreated = false;
+
 /* USER CODE BEGIN PV */
 /**
 	* @brief User application buffer
@@ -856,6 +868,49 @@ static int8_t DatarateForPayload(uint8_t size)
 	return LORAWAN_MAX_UPLINK_DATA_RATE;
 }
 
+static void OnIdleWaitTimerEvent(void *context)
+{
+	UNUSED(context);	// only here to wake the MCU
+}
+
+void LoRaWAN_ProcessAndIdle(uint32_t max_ms)
+{
+	// Cleared before processing, so anything the MAC raises meanwhile keeps
+	// us awake for another pass instead of sleeping on it.
+	s_mac_process_pending = false;
+	LmHandlerProcess();
+
+	if (max_ms == 0) {
+		return;
+	}
+
+	if (!IdleWaitTimerCreated) {
+		UTIL_TIMER_Create(&IdleWaitTimer, max_ms, UTIL_TIMER_ONESHOT, OnIdleWaitTimerEvent, NULL);
+		IdleWaitTimerCreated = true;
+	}
+	UTIL_TIMER_SetPeriod(&IdleWaitTimer, max_ms);
+	UTIL_TIMER_Start(&IdleWaitTimer);
+
+	// Same pattern as UTIL_SEQ_Run's idle: an IRQ landing between the check
+	// and WFI still wakes it (PRIMASK only defers the handler). STOP2 unless
+	// something holds the LPM in sleep (e.g. UART TX in progress). Radio,
+	// LoRaMAC timers (RTC), BMA400 EXTI and IdleWaitTimer all wake it.
+	UTILS_ENTER_CRITICAL_SECTION();
+	if (!s_mac_process_pending) {
+		UTIL_LPM_EnterLowPower();
+	}
+	UTILS_EXIT_CRITICAL_SECTION();
+
+	UTIL_TIMER_Stop(&IdleWaitTimer);
+}
+
+/* Remaining ms of a [start, start + duration) window, 0 once elapsed. */
+static uint32_t RemainingMs(uint32_t start, uint32_t duration)
+{
+	uint32_t elapsed = HAL_GetTick() - start;
+	return (elapsed < duration) ? (duration - elapsed) : 0;
+}
+
 void SendTxData(void)
 {
     /* USER CODE BEGIN SendTxData_1 */
@@ -905,7 +960,7 @@ void SendTxData(void)
             APP_LOG(TS_ON, VLEVEL_L, "LmHandler busy, waiting to retry TX\r\n");
             uint32_t waitStart = HAL_GetTick();
             while (LmHandlerIsBusy() && (HAL_GetTick() - waitStart < LMHANDLER_BUSY_MAX_WAIT)){
-                LmHandlerProcess();
+                LoRaWAN_ProcessAndIdle(RemainingMs(waitStart, LMHANDLER_BUSY_MAX_WAIT));
             }
             if (LmHandlerIsBusy()){
                 APP_LOG(TS_ON, VLEVEL_L, "LmHandler still busy after waiting, TX skipped\r\n");
@@ -942,7 +997,10 @@ void SendTxData(void)
 	while ((HAL_GetTick() - start < DOWNLINK_WAIT_INTERVAL
 			|| LmHandlerIsBusy())
 			&& (HAL_GetTick() - start < LMHANDLER_BUSY_MAX_WAIT)) {
-		LmHandlerProcess();
+		// Sleep until the next MAC event, or until DOWNLINK_WAIT_INTERVAL ends
+		// if that comes first (busy-only past it - MAC events wake us then).
+		uint32_t until_min = RemainingMs(start, DOWNLINK_WAIT_INTERVAL);
+		LoRaWAN_ProcessAndIdle(until_min ? until_min : RemainingMs(start, LMHANDLER_BUSY_MAX_WAIT));
 	}
     /* USER CODE END SendTxData_1 */
 
@@ -1250,9 +1308,10 @@ static void IwdgMarkProgress(AppMode_t mode, struct AppConfig_s config)
 	if (mode == APP_MODE_CALIBRATION || mode == APP_MODE_RF_TEST) {
 		s_iwdg_stale_margin_s = (uint32_t)IWDG_PROGRESS_FIXED_MARGIN_MINUTES * 60UL;
 	} else {
-		uint16_t base_minutes = (config.sleep_time_minutes > config.idle_sleep_time_minutes)
-				? config.sleep_time_minutes : config.idle_sleep_time_minutes;
-		uint32_t margin_minutes = (uint32_t)base_minutes * IWDG_PROGRESS_MARGIN_MULTIPLIER;
+		// idle_sleep_time_minutes is unused on MissMetal (kept only for the
+		// config wire format) - every schedule-driven mode runs on
+		// sleep_time_minutes.
+		uint32_t margin_minutes = (uint32_t)config.sleep_time_minutes * IWDG_PROGRESS_MARGIN_MULTIPLIER;
 		if (margin_minutes < IWDG_PROGRESS_MIN_MARGIN_MINUTES) {
 			margin_minutes = IWDG_PROGRESS_MIN_MARGIN_MINUTES;
 		}
@@ -1289,6 +1348,7 @@ static void OnClassChange(DeviceClass_t deviceClass)
 static void OnMacProcessNotify(void)
 {
 	/* USER CODE BEGIN OnMacProcessNotify_1 */
+	s_mac_process_pending = true;
 
 	/* USER CODE END OnMacProcessNotify_1 */
 	UTIL_SEQ_SetTask((1 << CFG_SEQ_Task_LmHandlerProcess), CFG_SEQ_Prio_0);
@@ -1678,6 +1738,12 @@ static bool RefreshModeAndConfig(AppMode_t prev_mode, struct AppConfig_s prev_co
 	*new_config = app_get_device_config();
 
 	bool mode_changed = app_mode_changed(prev_mode, *new_mode);
+	if (mode_changed && *new_mode == APP_MODE_BEACON) {
+		// Start every BEACON session assuming movement (GEN1 armed), so a
+		// still state left over from an earlier BEACON session can't leave
+		// GEN1 disarmed and the stop never reported.
+		s_beacon_is_still = false;
+	}
 	if (mode_changed) {
 		SyncModeConfiguration(*new_mode);
 	}
@@ -1721,9 +1787,11 @@ static void DelayForDevEuiOffset(void)
 			(int)slot, (int)DEV_EUI_OFFSET_SLOT_COUNT,
 			(int)(slot * DEV_EUI_OFFSET_SLOT_MS));
 
-	uint32_t target_tick = HAL_GetTick() + slot * DEV_EUI_OFFSET_SLOT_MS;
-	while (HAL_GetTick() < target_tick) {
-		__WFI();
+	// STOP2 through the wait (was __WFI, i.e. plain sleep with clocks running).
+	uint32_t start = HAL_GetTick();
+	uint32_t offset_ms = slot * DEV_EUI_OFFSET_SLOT_MS;
+	while (HAL_GetTick() - start < offset_ms) {
+		LoRaWAN_ProcessAndIdle(RemainingMs(start, offset_ms));
 	}
 }
 
@@ -1815,6 +1883,16 @@ void RunMotionStatusAction(void)
 
 	AppMode_t mode = app_get_device_mode();
 	struct AppConfig_s cfg = app_get_device_config();
+
+	// Only act on no-motion while GEN1 is actually armed (see
+	// SyncNoMotionInterruptEnable). Otherwise it's stale: latched during
+	// ApplySyncedConfig's brief re-enable of both interrupts, or under a
+	// previous mode - acting on it would send a bogus "stopped" ping.
+	// GEN2 (activity) is always armed in BEACON, so never stale there.
+	if (no_motion && !(mode == APP_MODE_BEACON && !s_beacon_is_still)) {
+		printf("Ignoring stale no-motion status\r\n");
+		no_motion = false;
+	}
 
 	if (no_motion && mode == APP_MODE_BEACON) {
 		if (s_first_no_motion_pending) {

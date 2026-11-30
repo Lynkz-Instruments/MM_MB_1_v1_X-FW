@@ -161,6 +161,13 @@ void LoRaWAN_DeInit(void);
 
 /* USER CODE BEGIN EFP */
 void SendTxData(void);
+/**
+  * @brief  Runs LmHandlerProcess(), then sleeps (STOP2 when allowed) until
+  *         the next interrupt or max_ms, whichever comes first - the body
+  *         of every blocking wait loop. Doesn't sleep if the MAC raised more
+  *         work meanwhile, or if max_ms is 0.
+  */
+void LoRaWAN_ProcessAndIdle(uint32_t max_ms);
 void SendBeaconPayload(int16_t x, int16_t y, int16_t z);
 void SendCalibrationPayload(int16_t x_mg, int16_t y_mg, int16_t z_mg);
 void SendStatusPayload(AppMode_t mode, struct AppConfig_s config);
