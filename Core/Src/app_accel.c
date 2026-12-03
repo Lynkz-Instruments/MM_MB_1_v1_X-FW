@@ -157,6 +157,28 @@ void app_accel_enter_low_power(void)
     bma400_set_power_mode(BMA400_MODE_LOW_POWER, &s_bma);
 }
 
+/* Diagnostic readback of a GENx_INT_CONFIG block (0x3F GEN1, 0x4A GEN2) -
+ * confirms what actually stuck on the chip (hysteresis especially), rather
+ * than trusting the driver's write return codes alone. Raw registers, so it
+ * doesn't depend on the driver's decode either. */
+static void log_gen_int_readback(const char *name, uint8_t reg)
+{
+    uint8_t raw[5] = {0};
+    if (bma400_get_regs(reg, raw, sizeof(raw), &s_bma) != BMA400_OK) {
+        printf("%s int readback failed\r\n", name);
+        return;
+    }
+    uint8_t hyst = raw[0] & BMA400_INT_HYST_MSK;
+    printf("%s int readback: hyst=%d (%d mg) thres=%d (%d mg) dur=%d refu=%d src=%d axes=0x%X crit=%d comb=%d\r\n",
+           name, (int)hyst, hyst ? 24 << (hyst - 1) : 0,
+           (int)raw[2], (int)raw[2] * 8, (int)((raw[3] << 8) | raw[4]),
+           (int)((raw[0] & BMA400_INT_REFU_MSK) >> 2),
+           (int)((raw[0] & BMA400_INT_DATA_SRC_MSK) >> 4),
+           (int)((raw[0] & BMA400_INT_AXES_EN_MSK) >> 5),
+           (int)((raw[1] & BMA400_GEN_INT_CRITERION_MSK) >> 1),
+           (int)(raw[1] & BMA400_GEN_INT_COMB_MSK));
+}
+
 int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t duration_s)
 {
     if (!s_initialized) return BMA400_OK;
@@ -177,6 +199,7 @@ int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t d
 
     rslt = bma400_set_sensor_conf(&int_conf, 1, &s_bma);
     if (rslt != BMA400_OK) return rslt;
+    log_gen_int_readback("No-motion (GEN1)", BMA400_REG_GEN1_INT_CONFIG);
 
     /* Force the physical pin's electrical behaviour explicitly rather than
      * relying on its power-on-reset default, so it's guaranteed to match the
@@ -211,6 +234,7 @@ int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg)
 
     rslt = bma400_set_sensor_conf(&int_conf, 1, &s_bma);
     if (rslt != BMA400_OK) return rslt;
+    log_gen_int_readback("Activity (GEN2)", BMA400_REG_GEN2_INT_CONFIG);
 
     /* Same physical pin/electrical config as the no-motion interrupt - see
      * app_accel_configure_no_motion_interrupt. Redundant if that already ran,
@@ -285,7 +309,7 @@ int8_t app_accel_measure_vibration_short_8mg(int16_t *x_8mg, int16_t *y_8mg, int
     /* Burst-capture at 100Hz, remove each axis's own mean over the window
      * (that mean *is* the gravity/orientation component here) to get
      * vibration alone, then report RMS of the per-axis deviation - per-axis
-     * so it lines up with wake_thresh's own per-axis "any axis" criterion.
+     * so it lines up with motion_thresh's own per-axis "any axis" criterion.
      *
      * (An earlier approach tried reading GEN2's hardware reference registers
      * back asynchronously instead of capturing here - that doesn't work:
@@ -341,8 +365,8 @@ int8_t app_accel_measure_vibration_short_8mg(int16_t *x_8mg, int16_t *y_8mg, int
      * signed output = 16000 mg / 2048 = 125/16 mg per LSB (the *data
      * register* scale). Dividing that by 8 converts to the GEN1/GEN2
      * threshold register's own fixed 8 mg/LSB scale - the same unit as
-     * wake_thresh - so a calibration reading can be plugged straight into
-     * wake_thresh with no unit conversion needed. */
+     * motion_thresh - so a calibration reading can be plugged straight into
+     * motion_thresh with no unit conversion needed. */
     if (x_8mg) *x_8mg = (int16_t)(((int32_t)rms_x * 125) / 128);
     if (y_8mg) *y_8mg = (int16_t)(((int32_t)rms_y * 125) / 128);
     if (z_8mg) *z_8mg = (int16_t)(((int32_t)rms_z * 125) / 128);

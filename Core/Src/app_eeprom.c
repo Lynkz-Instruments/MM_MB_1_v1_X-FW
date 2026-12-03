@@ -14,13 +14,16 @@
 #include "i2c.h"
 #include <stdio.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "app_errors.h"
 #include "utils.h"
 
 #define EEPROM_PROVISIONED_FLAG_ADDR            0x00                            // 1 byte — EEPROM_PROVISIONED_MAGIC once on this layout
 #define EEPROM_DEVICE_MODE_ADDR                 0x05                            // 1 byte
-#define EEPROM_DEVICE_CONFIG_ADDR               0x06                            // 9 bytes (0x06-0x0E)
+#define EEPROM_DEVICE_CONFIG_ADDR               0x06                            // 5 bytes (0x06-0x0A) — AppConfig_s up to schedule_offset_minutes
+                                                                                // 0x0B-0x0C unused (was idle_sleep_time_minutes)
+#define EEPROM_SCHEDULE_OFFSET_ADDR             0x0D                            // 2 bytes — kept at its original address so existing units don't migrate
 #define EEPROM_RF_TEST_CONFIG_ADDR              0x0F                            // 11 bytes (0x0F-0x19)
 #define EEPROM_LAST_DEVICE_TIME_SYNC_ADDR        0x1A                            // 4 bytes
 
@@ -129,7 +132,12 @@ void app_eeprom_write_config(struct AppConfig_s config)
         return;
     }
 
-    int8_t rslt = CAT24C32_Write(EEPROM_DEVICE_CONFIG_ADDR, (uint8_t *)&config, sizeof(struct AppConfig_s));
+    int8_t rslt = CAT24C32_Write(EEPROM_DEVICE_CONFIG_ADDR, (uint8_t *)&config,
+                                 offsetof(struct AppConfig_s, schedule_offset_minutes));
+    if (rslt == CAT24C32_OK) {
+        rslt = CAT24C32_Write(EEPROM_SCHEDULE_OFFSET_ADDR, (uint8_t *)&config.schedule_offset_minutes,
+                              sizeof(config.schedule_offset_minutes));
+    }
     if (rslt != CAT24C32_OK) {
         printf("EEPROM Write Error (Device Config)!\r\n");
         Error_Handler(ERROR_EEPROM_WRITE);
@@ -144,7 +152,12 @@ struct AppConfig_s app_eeprom_read_config(void)
         return config;
     }
 
-    int8_t rslt = CAT24C32_Read(EEPROM_DEVICE_CONFIG_ADDR, (uint8_t *)&config, sizeof(struct AppConfig_s));
+    int8_t rslt = CAT24C32_Read(EEPROM_DEVICE_CONFIG_ADDR, (uint8_t *)&config,
+                                offsetof(struct AppConfig_s, schedule_offset_minutes));
+    if (rslt == CAT24C32_OK) {
+        rslt = CAT24C32_Read(EEPROM_SCHEDULE_OFFSET_ADDR, (uint8_t *)&config.schedule_offset_minutes,
+                             sizeof(config.schedule_offset_minutes));
+    }
     if (rslt != CAT24C32_OK) {
         printf("EEPROM Read Error (Device Config)!\r\n");
         Error_Handler(ERROR_EEPROM_READ);

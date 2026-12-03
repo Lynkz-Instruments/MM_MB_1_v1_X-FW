@@ -38,7 +38,8 @@ uint8_t app_eeprom_read_mode(void);
 
 /**
  * @brief  Persist the application configuration struct to EEPROM.
- * @param  config  Configuration to store (packed, 9 bytes).
+ * @param  config  Configuration to store (packed, 7 bytes; schedule_offset_minutes
+ *                 is stored separately at 0x0D - see app_eeprom.c).
  */
 void app_eeprom_write_config(struct AppConfig_s config);
 

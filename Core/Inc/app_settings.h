@@ -24,20 +24,21 @@ typedef enum {
     APP_MODE_MAX
 } AppMode_t;
 
-/* Packed so the 9-byte EEPROM layout matches the struct exactly. */
+/* Packed so the 7-byte downlink/status wire format matches the struct exactly
+ * (same layout as the OreTag's). motion_thresh/no_motion_duration_s are only
+ * used in BEACON (OPERATION runs with the BMA400 interrupts off). */
 #pragma pack(1)
 struct AppConfig_s {
-    uint8_t  wake_thresh;             /* BMA400 motion threshold, both directions (1 LSB = 8 mg) */
-    uint16_t no_motion_duration_s;    /* Required no-motion duration before waking, seconds */
-    uint16_t sleep_time_minutes;      /* Scheduled action period while active */
-    uint16_t idle_sleep_time_minutes; /* Scheduled action period while idle (no-motion confirmed) */
+    uint8_t  motion_thresh;           /* BEACON motion threshold, activity and no-motion (1 LSB = 8 mg) */
+    uint16_t no_motion_duration_s;    /* BEACON: stillness required before the motion-stopped ping, seconds */
+    uint16_t sleep_time_minutes;      /* Scheduled action period */
     uint16_t schedule_offset_minutes; /* Wall-clock alignment offset, minutes past midnight UTC */
 };
 #pragma pack()
 
-#define WAKE_THRESHOLD_MIN      (1)
-#define WAKE_THRESHOLD_MAX      (100)
-#define WAKE_THRESHOLD_DEFAULT  (10)
+#define MOTION_THRESHOLD_MIN      (1)
+#define MOTION_THRESHOLD_MAX      (100)
+#define MOTION_THRESHOLD_DEFAULT  (10)
 
 /* gen_int_dur runs at BMA400 FILT1's rate, tied to the accel's own configured
  * ODR (25Hz, see app_accel_init) - giving a 65535-sample (~655s) hardware
@@ -49,10 +50,6 @@ struct AppConfig_s {
 #define SLEEP_TIME_MIN          (1)
 #define SLEEP_TIME_MAX          (10080) /* 7 days */
 #define SLEEP_TIME_DEFAULT      (5)
-
-#define IDLE_SLEEP_TIME_MIN_MINUTES     (1)
-#define IDLE_SLEEP_TIME_MAX_MINUTES     (10080) /* 7 days */
-#define IDLE_SLEEP_TIME_DEFAULT_MINUTES (60)
 
 /* Wall-clock alignment offset for the scheduled action, in minutes past
  * midnight UTC. E.g. sleep_time_minutes=90 with offset=120 wakes at
@@ -106,6 +103,13 @@ bool app_config_changed(struct AppConfig_s prev, struct AppConfig_s current);
  * @brief  Return true if any RF test config field differs between prev and current.
  */
 bool app_rf_test_config_changed(struct AppRfTestConfig_s prev, struct AppRfTestConfig_s current);
+
+/**
+ * @brief  Return true (once) if a mode or config was set since the last
+ *         call - even to the values already in use - so a downlink command
+ *         is always confirmed with a status payload.
+ */
+bool app_take_settings_written(void);
 
 /**
  * @brief  One-time EEPROM conversion from the old MissMetal layout (3-byte

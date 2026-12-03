@@ -64,7 +64,9 @@ Mode is persisted in EEPROM at `EEPROM_DEVICE_MODE_ADDR` (0x05). Mode and config
 | 0x00 | 1 B | Provisioned flag (0xA6 once on this layout; old MissMetal firmware wrote 0xA5) |
 | 0x01 | 4 B | Unused (was MissMetal's FCntUp) |
 | 0x05 | 1 B | Device mode (`AppMode_t`) |
-| 0x06 | 9 B | AppConfig (wake_thresh, no_motion_duration_s, sleep_time_minutes, idle_sleep_time_minutes, schedule_offset_minutes) |
+| 0x06 | 5 B | AppConfig head (motion_thresh, no_motion_duration_s, sleep_time_minutes) |
+| 0x0B | 2 B | Unused (was idle_sleep_time_minutes) |
+| 0x0D | 2 B | AppConfig schedule_offset_minutes (kept at its old address) |
 | 0x0F | 11 B | RF test config |
 | 0x1A | 4 B | Last DeviceTimeAns sync (Unix seconds) |
 
@@ -81,7 +83,8 @@ Mode is persisted in EEPROM at `EEPROM_DEVICE_MODE_ADDR` (0x05). Mode and config
 |------|---------|
 | 66 | Error code |
 | 68 | Beacon (X/Y/Z vibration RMS, 8 mg units) |
-| 69 | Status / heartbeat (mode + 9-byte AppConfig) |
+| 69 | Retired: status with the old 9-byte AppConfig |
+| 74 | Status / heartbeat (mode + 7-byte AppConfig) |
 | 70 | RF test config |
 | 73 | Calibration (X/Y/Z vibration RMS, 8 mg units) |
 

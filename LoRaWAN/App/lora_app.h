@@ -141,7 +141,8 @@ extern "C" {
 
 #define LORAWAN_USER_ERROR_PORT                     66
 #define LORAWAN_USER_BEACON_PORT                    68
-#define LORAWAN_USER_STATUS_PORT                    69
+// 69 retired: 9-byte AppConfig_s status (with idle_sleep_time_minutes)
+#define LORAWAN_USER_STATUS_PORT                    74 // mode + 7-byte AppConfig_s
 #define LORAWAN_USER_RF_TEST_PORT                   70
 #define LORAWAN_USER_CALIBRATION_PORT               73
 
@@ -217,7 +218,7 @@ void RunMotionStatusAction(void);
 /**
   * @brief  Runs on a fixed short interval while in APP_MODE_CALIBRATION,
   *         sending per-axis vibration (gravity/orientation removed, see
-  *         app_accel_measure_vibration_short_8mg) so wake_thresh and
+  *         app_accel_measure_vibration_short_8mg) so motion_thresh and
   *         no_motion_duration_s can be picked from observed real-world
   *         values instead of guessed. Independent of the normal
   *         no-motion/activity interrupts and the scheduled-action cadence -

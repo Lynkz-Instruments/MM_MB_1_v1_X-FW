@@ -73,6 +73,17 @@ uint32_t app_get_last_device_time_sync(void)
     return epoch;
 }
 
+/* Set by app_set_device_mode/app_set_device_config (downlink commands), even
+ * when the value doesn't change - see app_take_settings_written. */
+static bool s_settings_written = false;
+
+bool app_take_settings_written(void)
+{
+    bool written = s_settings_written;
+    s_settings_written = false;
+    return written;
+}
+
 bool app_mode_changed(AppMode_t prev, AppMode_t current)
 {
     return prev != current;
@@ -80,10 +91,9 @@ bool app_mode_changed(AppMode_t prev, AppMode_t current)
 
 bool app_config_changed(struct AppConfig_s prev, struct AppConfig_s current)
 {
-    return prev.wake_thresh != current.wake_thresh ||
+    return prev.motion_thresh != current.motion_thresh ||
            prev.no_motion_duration_s != current.no_motion_duration_s ||
            prev.sleep_time_minutes != current.sleep_time_minutes ||
-           prev.idle_sleep_time_minutes != current.idle_sleep_time_minutes ||
            prev.schedule_offset_minutes != current.schedule_offset_minutes;
 }
 
@@ -103,6 +113,7 @@ void app_set_device_mode(AppMode_t mode)
 {
     if (mode >= APP_MODE_MAX) return;
 
+    s_settings_written = true;
     AppMode_t current_mode = app_get_device_mode();
     if (mode != current_mode) {
         app_eeprom_write_mode(mode);
@@ -129,20 +140,19 @@ AppMode_t app_get_device_mode(void)
 
 void app_set_device_config(struct AppConfig_s config)
 {
-    if (config.wake_thresh < WAKE_THRESHOLD_MIN || config.wake_thresh > WAKE_THRESHOLD_MAX)
-        config.wake_thresh = WAKE_THRESHOLD_DEFAULT;
+    if (config.motion_thresh < MOTION_THRESHOLD_MIN || config.motion_thresh > MOTION_THRESHOLD_MAX)
+        config.motion_thresh = MOTION_THRESHOLD_DEFAULT;
     if (config.no_motion_duration_s < NO_MOTION_DURATION_MIN_S || config.no_motion_duration_s > NO_MOTION_DURATION_MAX_S)
         config.no_motion_duration_s = NO_MOTION_DURATION_DEFAULT_S;
     if (config.sleep_time_minutes < SLEEP_TIME_MIN || config.sleep_time_minutes > SLEEP_TIME_MAX)
         config.sleep_time_minutes = SLEEP_TIME_DEFAULT;
-    if (config.idle_sleep_time_minutes < IDLE_SLEEP_TIME_MIN_MINUTES || config.idle_sleep_time_minutes > IDLE_SLEEP_TIME_MAX_MINUTES)
-        config.idle_sleep_time_minutes = IDLE_SLEEP_TIME_DEFAULT_MINUTES;
     /* SCHEDULE_OFFSET_MIN_MINUTES is 0, so no lower-bound check is needed
      * for this unsigned field - any uint16_t already satisfies it. */
     if (config.schedule_offset_minutes > SCHEDULE_OFFSET_MAX_MINUTES)
         config.schedule_offset_minutes = SCHEDULE_OFFSET_DEFAULT_MINUTES;
 
     app_eeprom_write_config(config);
+    s_settings_written = true;
     printf("New device config set.\r\n");
 }
 
@@ -151,8 +161,8 @@ struct AppConfig_s app_get_device_config(void)
     struct AppConfig_s config = app_eeprom_read_config();
     bool rewrite = false;
 
-    if (config.wake_thresh < WAKE_THRESHOLD_MIN || config.wake_thresh > WAKE_THRESHOLD_MAX) {
-        config.wake_thresh = WAKE_THRESHOLD_DEFAULT;
+    if (config.motion_thresh < MOTION_THRESHOLD_MIN || config.motion_thresh > MOTION_THRESHOLD_MAX) {
+        config.motion_thresh = MOTION_THRESHOLD_DEFAULT;
         rewrite = true;
     }
     if (config.no_motion_duration_s < NO_MOTION_DURATION_MIN_S || config.no_motion_duration_s > NO_MOTION_DURATION_MAX_S) {
@@ -161,10 +171,6 @@ struct AppConfig_s app_get_device_config(void)
     }
     if (config.sleep_time_minutes < SLEEP_TIME_MIN || config.sleep_time_minutes > SLEEP_TIME_MAX) {
         config.sleep_time_minutes = SLEEP_TIME_DEFAULT;
-        rewrite = true;
-    }
-    if (config.idle_sleep_time_minutes < IDLE_SLEEP_TIME_MIN_MINUTES || config.idle_sleep_time_minutes > IDLE_SLEEP_TIME_MAX_MINUTES) {
-        config.idle_sleep_time_minutes = IDLE_SLEEP_TIME_DEFAULT_MINUTES;
         rewrite = true;
     }
     if (config.schedule_offset_minutes > SCHEDULE_OFFSET_MAX_MINUTES) {

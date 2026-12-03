@@ -266,8 +266,8 @@ static void OnIwdgCheckTimerEvent(void *context);
 /**
 	* @brief  Records that a normal cycle just completed, and how long a
 	*         silence after it is still normal (scaled to whatever cadence
-	*         governs mode/config - 2x sleep_time_minutes/
-	*         idle_sleep_time_minutes for the schedule-driven modes, a fixed
+	*         governs mode/config - 2x sleep_time_minutes
+	*         for the schedule-driven modes, a fixed
 	*         short margin for CALIBRATION/RF_TEST's own fixed cadences).
 	*         Called from every RunScheduledAction/RunMotionStatusAction/
 	*         RunCalibrationAction/RF_TEST loop iteration that completes.
@@ -330,7 +330,7 @@ void SyncModeConfiguration(AppMode_t mode);
 	*        once the caller has already confirmed one happened via
 	*        RefreshModeAndConfig: re-arms the wall-clock-aligned schedule
 	*        timer with the new sleep_time_minutes/schedule_offset_minutes,
-	*        and reprograms the BMA400's wake_thresh/no_motion_duration_s
+	*        and reprograms the BMA400's motion_thresh/no_motion_duration_s
 	*        registers (restoring whichever GEN1/GEN2 enable state the mode
 	*        calls for, since reprogramming unconditionally re-enables both
 	*        as a side effect). Must be called from every
@@ -878,9 +878,16 @@ void LoRaWAN_ProcessAndIdle(uint32_t max_ms)
 	// Cleared before processing, so anything the MAC raises meanwhile keeps
 	// us awake for another pass instead of sleeping on it.
 	s_mac_process_pending = false;
+	bool mac_was_busy = LoRaMacIsBusy();
 	LmHandlerProcess();
 
 	if (max_ms == 0) {
+		return;
+	}
+	// The MAC just finished (e.g. the last RX window closed): return so the
+	// caller's loop sees it now. Nothing else would wake us - SendTxData()
+	// would otherwise sleep out the rest of LMHANDLER_BUSY_MAX_WAIT.
+	if (mac_was_busy && !LoRaMacIsBusy()) {
 		return;
 	}
 
@@ -1308,9 +1315,7 @@ static void IwdgMarkProgress(AppMode_t mode, struct AppConfig_s config)
 	if (mode == APP_MODE_CALIBRATION || mode == APP_MODE_RF_TEST) {
 		s_iwdg_stale_margin_s = (uint32_t)IWDG_PROGRESS_FIXED_MARGIN_MINUTES * 60UL;
 	} else {
-		// idle_sleep_time_minutes is unused on MissMetal (kept only for the
-		// config wire format) - every schedule-driven mode runs on
-		// sleep_time_minutes.
+		// Every schedule-driven mode runs on sleep_time_minutes.
 		uint32_t margin_minutes = (uint32_t)config.sleep_time_minutes * IWDG_PROGRESS_MARGIN_MULTIPLIER;
 		if (margin_minutes < IWDG_PROGRESS_MIN_MARGIN_MINUTES) {
 			margin_minutes = IWDG_PROGRESS_MIN_MARGIN_MINUTES;
@@ -1716,7 +1721,7 @@ static void ApplySyncedConfig(AppMode_t mode, struct AppConfig_s config)
 {
 	ScheduleAction(config.sleep_time_minutes, config.schedule_offset_minutes);
 
-	// wake_thresh/no_motion_duration_s only take effect in the BMA400's own
+	// motion_thresh/no_motion_duration_s only take effect in the BMA400's own
 	// registers if reprogrammed - app_get_device_config() reflects a
 	// downlink's new value immediately, but the hardware interrupt
 	// threshold/duration don't follow along on their own (otherwise only set
@@ -1726,8 +1731,8 @@ static void ApplySyncedConfig(AppMode_t mode, struct AppConfig_s config)
 	// re-enable their interrupt as a side effect of reprogramming it, which
 	// would wrongly re-arm one this session had deliberately disarmed (e.g.
 	// GEN1 while a beacon is already still).
-	app_accel_configure_no_motion_interrupt(config.wake_thresh, config.no_motion_duration_s);
-	app_accel_configure_activity_interrupt(config.wake_thresh);
+	app_accel_configure_no_motion_interrupt(config.motion_thresh, config.no_motion_duration_s);
+	app_accel_configure_activity_interrupt(config.motion_thresh);
 	SyncModeConfiguration(mode);
 }
 
@@ -1748,7 +1753,10 @@ static bool RefreshModeAndConfig(AppMode_t prev_mode, struct AppConfig_s prev_co
 		SyncModeConfiguration(*new_mode);
 	}
 
-	return mode_changed || app_config_changed(prev_config, *new_config);
+	// A mode/config command is confirmed even if it set the values already in
+	// use, so the sender always gets the status back.
+	bool written = app_take_settings_written();
+	return mode_changed || app_config_changed(prev_config, *new_config) || written;
 }
 
 static bool ConfirmAgainIfChangedFurther(AppMode_t sent_mode, struct AppConfig_s sent_config,

@@ -87,10 +87,9 @@ int main(void)
 
     struct AppConfig_s current_config = app_get_device_config();
     printf("Current device config:\r\n");
-    printf("Accel. Threshold (%d * 8mg) = %d mg\r\n", current_config.wake_thresh, current_config.wake_thresh * 8);
+    printf("Accel. Threshold (%d * 8mg) = %d mg\r\n", current_config.motion_thresh, current_config.motion_thresh * 8);
     printf("No-motion duration: %d s\r\n", current_config.no_motion_duration_s);
     printf("Sleep time: %d min\r\n", current_config.sleep_time_minutes);
-    printf("Idle sleep time: %d min\r\n", current_config.idle_sleep_time_minutes);
 
     rslt = app_accel_init(&hi2c1);
     if (rslt != 0) {
@@ -106,12 +105,12 @@ int main(void)
     }
     printf("Temperature: %d dC\r\n", temperature);
 
-    rslt = app_accel_configure_no_motion_interrupt(current_config.wake_thresh, current_config.no_motion_duration_s);
+    rslt = app_accel_configure_no_motion_interrupt(current_config.motion_thresh, current_config.no_motion_duration_s);
     if (rslt != 0) {
         printf("Error configuring no-motion interrupt: %d\r\n", rslt);
     }
 
-    rslt = app_accel_configure_activity_interrupt(current_config.wake_thresh);
+    rslt = app_accel_configure_activity_interrupt(current_config.motion_thresh);
     if (rslt != 0) {
         printf("Error configuring activity interrupt: %d\r\n", rslt);
     }

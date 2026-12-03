@@ -118,8 +118,8 @@ void app_accel_get_motion_status(bool *no_motion, bool *activity);
 /**
  * @brief  Per-axis vibration (gravity/orientation removed) over a short
  *         (~0.5s) 100Hz burst capture, converted to the same unit as
- *         wake_thresh (1 LSB = 8 mg) and reported per-axis (matching
- *         wake_thresh's own per-axis "any axis" criterion). Used for beacon
+ *         motion_thresh (1 LSB = 8 mg) and reported per-axis (matching
+ *         motion_thresh's own per-axis "any axis" criterion). Used for beacon
  *         and calibration payloads. Blocks for the capture duration (~0.5s)
  *         - reconfigures ODR to 100Hz and back to 25Hz.
  * @param  x_8mg, y_8mg, z_8mg  Output — per-axis vibration RMS in units of
