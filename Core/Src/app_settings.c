@@ -14,30 +14,16 @@
  * EEPROM layout conversion
  * -------------------------------------------------------------------------- */
 
-/* Mode numbering used by the old MissMetal firmware. */
-#define OLD_MM_MODE_STORAGE     (0)
-#define OLD_MM_MODE_OPERATION   (1)
-#define OLD_MM_MODE_BEACON      (2)
-#define OLD_MM_MODE_RF_TEST     (3)
-
 void app_settings_init(void)
 {
     if (app_eeprom_is_provisioned()) {
         return;
     }
 
-    uint8_t old_mode = app_eeprom_read_mode();
-    AppMode_t mode;
-    switch (old_mode) {
-    case OLD_MM_MODE_STORAGE: mode = APP_MODE_STORAGE; break;
-    case OLD_MM_MODE_BEACON:  mode = APP_MODE_BEACON;  break;
-    case OLD_MM_MODE_RF_TEST: mode = APP_MODE_RF_TEST; break;
-    case OLD_MM_MODE_OPERATION:
-    default:                  mode = APP_MODE_OPERATION; break;  /* incl. blank 0xFF */
-    }
-    printf("EEPROM not on the current layout: converting (old mode %d -> %d), config reset to defaults\r\n",
-           old_mode, mode);
-    app_eeprom_write_mode(mode);
+    /* The old firmware's stored mode isn't carried over (its numbering
+     * differs) - start in the default mode, like a blank EEPROM. */
+    printf("EEPROM not on the current layout: mode and config reset to defaults\r\n");
+    app_eeprom_write_mode(APP_MODE_OPERATION);
 
     struct AppConfig_s blank_config;
     memset(&blank_config, 0xFF, sizeof(blank_config));
@@ -92,7 +78,7 @@ bool app_mode_changed(AppMode_t prev, AppMode_t current)
 bool app_config_changed(struct AppConfig_s prev, struct AppConfig_s current)
 {
     return prev.motion_thresh != current.motion_thresh ||
-           prev.no_motion_duration_s != current.no_motion_duration_s ||
+           prev.activity_duration_ms != current.activity_duration_ms ||
            prev.sleep_time_minutes != current.sleep_time_minutes ||
            prev.schedule_offset_minutes != current.schedule_offset_minutes;
 }
@@ -142,8 +128,8 @@ void app_set_device_config(struct AppConfig_s config)
 {
     if (config.motion_thresh < MOTION_THRESHOLD_MIN || config.motion_thresh > MOTION_THRESHOLD_MAX)
         config.motion_thresh = MOTION_THRESHOLD_DEFAULT;
-    if (config.no_motion_duration_s < NO_MOTION_DURATION_MIN_S || config.no_motion_duration_s > NO_MOTION_DURATION_MAX_S)
-        config.no_motion_duration_s = NO_MOTION_DURATION_DEFAULT_S;
+    if (config.activity_duration_ms < ACTIVITY_DURATION_MIN_MS || config.activity_duration_ms > ACTIVITY_DURATION_MAX_MS)
+        config.activity_duration_ms = ACTIVITY_DURATION_DEFAULT_MS;
     if (config.sleep_time_minutes < SLEEP_TIME_MIN || config.sleep_time_minutes > SLEEP_TIME_MAX)
         config.sleep_time_minutes = SLEEP_TIME_DEFAULT;
     /* SCHEDULE_OFFSET_MIN_MINUTES is 0, so no lower-bound check is needed
@@ -165,8 +151,8 @@ struct AppConfig_s app_get_device_config(void)
         config.motion_thresh = MOTION_THRESHOLD_DEFAULT;
         rewrite = true;
     }
-    if (config.no_motion_duration_s < NO_MOTION_DURATION_MIN_S || config.no_motion_duration_s > NO_MOTION_DURATION_MAX_S) {
-        config.no_motion_duration_s = NO_MOTION_DURATION_DEFAULT_S;
+    if (config.activity_duration_ms < ACTIVITY_DURATION_MIN_MS || config.activity_duration_ms > ACTIVITY_DURATION_MAX_MS) {
+        config.activity_duration_ms = ACTIVITY_DURATION_DEFAULT_MS;
         rewrite = true;
     }
     if (config.sleep_time_minutes < SLEEP_TIME_MIN || config.sleep_time_minutes > SLEEP_TIME_MAX) {

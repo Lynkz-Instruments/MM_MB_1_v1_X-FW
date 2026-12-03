@@ -25,7 +25,8 @@ int8_t app_accel_init(I2C_HandleTypeDef *hi2c);
 
 /**
  * @brief  Read the on-chip temperature.
- * @param  temperature  Output — temperature in units of 0.5 °C.
+ * @param  temperature  Output — temperature in units of 0.1 °C (0.5 °C
+ *                      resolution), e.g. 195 = 19.5 °C.
  * @return 0 on success, negative BMA400 status code on failure.
  *         Returns 0 without writing *temperature if the sensor was not initialised.
  */
@@ -59,15 +60,16 @@ int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t d
  * @brief  Configure and enable the BMA400's generic interrupt 2 for activity
  *         (motion) detection - the mirror of generic interrupt 1's inactivity
  *         check, sharing the same physical INT1 pin. Same BMA400_MODE_NORMAL
- *         requirement as the no-motion interrupt. Fires quickly (a short,
- *         fixed duration, not configurable) rather than requiring sustained
- *         confirmation like the no-motion side.
+ *         requirement as the no-motion interrupt.
  *         No-op if the sensor was not successfully initialised.
  * @param  threshold_8mg  Motion threshold above which the sensor is
  *                        considered moving, in units of 8 mg (1-100).
+ * @param  duration_ms    How long motion must persist before the interrupt
+ *                        fires, in ms - rounded down to whole 25Hz samples
+ *                        (40 ms each), minimum one sample.
  * @return 0 on success, negative BMA400 status code on failure.
  */
-int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg);
+int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg, uint16_t duration_ms);
 
 /**
  * @brief  Enable or disable generic interrupt 2 (activity) without touching
@@ -128,5 +130,15 @@ void app_accel_get_motion_status(bool *no_motion, bool *activity);
  *         Writes zeros without error if the sensor was not initialised.
  */
 int8_t app_accel_measure_vibration_short_8mg(int16_t *x_8mg, int16_t *y_8mg, int16_t *z_8mg);
+
+/**
+ * @brief  Take a single-shot accelerometer reading without changing ODR or
+ *         power mode (unlike app_accel_measure_vibration_short_8mg).
+ * @param  x, y, z  Output — raw BMA400 LSB counts per axis (12-bit at
+ *                  BMA400_RANGE_16G, ~7.8 mg/LSB).
+ * @return 0 on success, negative BMA400 status code on failure.
+ *         Writes zeros without error if the sensor was not initialised.
+ */
+int8_t app_accel_read_orientation(int16_t *x, int16_t *y, int16_t *z);
 
 #endif /* APP_ACCEL_H */

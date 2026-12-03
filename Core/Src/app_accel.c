@@ -31,13 +31,6 @@
  * config (nrf52832 project) that used FILT1 at 25Hz for this exact interrupt. */
 #define NO_MOTION_INT_SAMPLE_RATE_HZ 25
 
-/* Short and fixed (not downlink-configurable) - the activity interrupt exists
- * for fast response (resume normal cadence, or beacon-ping while searching
- * for a fallen tooth), not for tunable confirmation like the no-motion side.
- * Lowered from a full 1000ms to 200ms so it's easier to trigger, particularly
- * for beacon mode's "ping faster once moving" use case. */
-#define ACTIVITY_INT_DURATION_MS 200
-
 static struct bma400_dev     s_bma;
 static I2C_HandleTypeDef    *s_hi2c;
 static uint8_t               s_addr = BMA400_ADDR;
@@ -214,8 +207,11 @@ int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t d
     return bma400_enable_interrupt(&int_en, 1, &s_bma);
 }
 
-int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg)
+int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg, uint16_t duration_ms)
 {
+    uint16_t duration_samples = (uint16_t)(((uint32_t)duration_ms * NO_MOTION_INT_SAMPLE_RATE_HZ) / 1000);
+    if (duration_samples == 0) duration_samples = 1;
+
     if (!s_initialized) return BMA400_OK;
 
     struct bma400_sensor_conf int_conf = { .type = BMA400_GEN2_INT };
@@ -223,7 +219,7 @@ int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg)
     if (rslt != BMA400_OK) return rslt;
 
     int_conf.param.gen_int.gen_int_thres = threshold_8mg;
-    int_conf.param.gen_int.gen_int_dur   = (ACTIVITY_INT_DURATION_MS * NO_MOTION_INT_SAMPLE_RATE_HZ) / 1000;
+    int_conf.param.gen_int.gen_int_dur   = duration_samples;
     int_conf.param.gen_int.axes_sel      = BMA400_AXIS_XYZ_EN;
     int_conf.param.gen_int.data_src      = BMA400_DATA_SRC_ACC_FILT1;
     int_conf.param.gen_int.criterion_sel = BMA400_ACTIVITY_INT;
@@ -281,6 +277,18 @@ void app_accel_get_motion_status(bool *no_motion, bool *activity)
 
     if (no_motion) *no_motion = (int_status & BMA400_ASSERTED_GEN1_INT) != 0;
     if (activity)  *activity  = (int_status & BMA400_ASSERTED_GEN2_INT) != 0;
+}
+
+int8_t app_accel_read_orientation(int16_t *x, int16_t *y, int16_t *z)
+{
+    if (x == NULL || y == NULL || z == NULL) return BMA400_OK;
+    *x = 0; *y = 0; *z = 0;
+    if (!s_initialized) return BMA400_OK;
+
+    struct bma400_sensor_data accel = {0};
+    int8_t rslt = bma400_get_accel_data(BMA400_DATA_ONLY, &accel, &s_bma);
+    *x = accel.x; *y = accel.y; *z = accel.z;
+    return rslt;
 }
 
 /* Selects which filter feeds the data registers (ACC_CONFIG2 data_src_reg)

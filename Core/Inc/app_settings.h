@@ -25,12 +25,12 @@ typedef enum {
 } AppMode_t;
 
 /* Packed so the 7-byte downlink/status wire format matches the struct exactly
- * (same layout as the OreTag's). motion_thresh/no_motion_duration_s are only
+ * (same layout as the OreTag's). motion_thresh/activity_duration_ms are only
  * used in BEACON (OPERATION runs with the BMA400 interrupts off). */
 #pragma pack(1)
 struct AppConfig_s {
     uint8_t  motion_thresh;           /* BEACON motion threshold, activity and no-motion (1 LSB = 8 mg) */
-    uint16_t no_motion_duration_s;    /* BEACON: stillness required before the motion-stopped ping, seconds */
+    uint16_t activity_duration_ms;    /* BEACON: how long motion must last before the activity ping, ms */
     uint16_t sleep_time_minutes;      /* Scheduled action period */
     uint16_t schedule_offset_minutes; /* Wall-clock alignment offset, minutes past midnight UTC */
 };
@@ -40,12 +40,14 @@ struct AppConfig_s {
 #define MOTION_THRESHOLD_MAX      (100)
 #define MOTION_THRESHOLD_DEFAULT  (10)
 
-/* gen_int_dur runs at BMA400 FILT1's rate, tied to the accel's own configured
- * ODR (25Hz, see app_accel_init) - giving a 65535-sample (~655s) hardware
- * ceiling at that rate, capped well under that here. */
-#define NO_MOTION_DURATION_MIN_S     (1)
-#define NO_MOTION_DURATION_MAX_S     (600)
-#define NO_MOTION_DURATION_DEFAULT_S (5)
+/* GEN2 duration runs at BMA400 FILT1's rate (25Hz ODR, see app_accel_init),
+ * 40 ms per sample - values are rounded down to a multiple of 40 ms. */
+#define ACTIVITY_DURATION_MIN_MS     (40)    /* one 25Hz sample */
+#define ACTIVITY_DURATION_MAX_MS     (10000)
+#define ACTIVITY_DURATION_DEFAULT_MS (80)    /* two samples - filters single-sample bumps */
+
+/* BEACON no-motion (GEN1) duration - fixed, not configurable. */
+#define NO_MOTION_DURATION_S         (5)
 
 #define SLEEP_TIME_MIN          (1)
 #define SLEEP_TIME_MAX          (10080) /* 7 days */
@@ -112,11 +114,12 @@ bool app_rf_test_config_changed(struct AppRfTestConfig_s prev, struct AppRfTestC
 bool app_take_settings_written(void);
 
 /**
- * @brief  One-time EEPROM conversion from the old MissMetal layout (3-byte
- *         config, BEACON=2/RF_TEST=3). If the provisioned flag isn't set:
- *         translates the stored mode to the current numbering, erases the
- *         config and RF test config to 0xFF (same as a blank EEPROM, so the
- *         getters fall back to defaults) and stamps the flag. Call once after
+ * @brief  One-time EEPROM reset for units not yet on the current layout
+ *         (blank, or written by the old MissMetal firmware). If the
+ *         provisioned flag isn't set: sets the mode to APP_MODE_OPERATION
+ *         (the old stored mode is not carried over), erases the config and
+ *         RF test config to 0xFF (same as a blank EEPROM, so the getters fall
+ *         back to defaults) and stamps the flag. Call once after
  *         app_eeprom_init(), before reading mode or config.
  */
 void app_settings_init(void);

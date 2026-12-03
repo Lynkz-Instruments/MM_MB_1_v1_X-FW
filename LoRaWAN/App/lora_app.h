@@ -145,6 +145,7 @@ extern "C" {
 #define LORAWAN_USER_STATUS_PORT                    74 // mode + 7-byte AppConfig_s
 #define LORAWAN_USER_RF_TEST_PORT                   70
 #define LORAWAN_USER_CALIBRATION_PORT               73
+#define LORAWAN_USER_MEASUREMENT_PORT               75 // orientation + temperature (OPERATION heartbeat)
 
 /* USER CODE END EC */
 
@@ -172,6 +173,12 @@ void LoRaWAN_ProcessAndIdle(uint32_t max_ms);
 void SendBeaconPayload(int16_t x, int16_t y, int16_t z);
 void SendCalibrationPayload(int16_t x_mg, int16_t y_mg, int16_t z_mg);
 void SendStatusPayload(AppMode_t mode, struct AppConfig_s config);
+/**
+  * @brief  OPERATION heartbeat (port 75): orientation mean_x/y/z (raw BMA400
+  *         counts, int16 LE each) + BMA400 temperature (int16 LE, 0.1 °C).
+  *         Same layout as the OreTag's port 75, without its flags byte.
+  */
+void SendMeasurementPayload(int16_t mean_x, int16_t mean_y, int16_t mean_z, int16_t temperature);
 void SendLoRaModTestPayload(void);
 void SendRfTestConfigPayload(void);
 void SendErrorCode(uint8_t error_code);
@@ -219,7 +226,7 @@ void RunMotionStatusAction(void);
   * @brief  Runs on a fixed short interval while in APP_MODE_CALIBRATION,
   *         sending per-axis vibration (gravity/orientation removed, see
   *         app_accel_measure_vibration_short_8mg) so motion_thresh and
-  *         no_motion_duration_s can be picked from observed real-world
+  *         activity_duration_ms can be picked from observed real-world
   *         values instead of guessed. Independent of the normal
   *         no-motion/activity interrupts and the scheduled-action cadence -
   *         armed/disarmed by CALIBRATION mode entry/exit alone. Each fire

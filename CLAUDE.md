@@ -41,7 +41,7 @@ BMP is expected at `/dev/ttyACM0`. The VSCode **cortex-debug** launch config (`D
 3. BMA400 accelerometer init → read temperature
 4. Configure BMA400 GEN1/GEN2 interrupts → `SyncModeConfiguration()` → `RunScheduledAction()` → `ScheduleAction()` (wall-clock aligned) → `while(1) MX_LoRaWAN_Process()`, sleeping in STOP2 between events.
 
-`RunScheduledAction()` sends the status payload every cycle in OPERATION (MissMetal's heartbeat) and STORAGE. The IWDG is refreshed by `IwdgCheckTimer` only while cycles keep completing (`IwdgMarkProgress()`).
+`RunScheduledAction()` sends the measurement payload (port 75, MissMetal's heartbeat) every cycle in OPERATION, and the status payload every cycle in STORAGE (otherwise only at boot, on a config change, or to carry a time sync). The IWDG is refreshed by `IwdgCheckTimer` only while cycles keep completing (`IwdgMarkProgress()`).
 
 `EnterShutdown()` (in `utils.c`) is only used by `Error_Handler()`. Because the chip is dual-core, it also sets CPU2's low-power mode (`PWR->C2CR1`) to SHUTDOWN — without that the system never reaches SHUTDOWN and the IWDG resets it. It passes `sleep_time_minutes * 60` to the 16-bit RTC wakeup timer unchanged from TA, so values above 1092 minutes overflow.
 
@@ -49,7 +49,7 @@ BMP is expected at `/dev/ttyACM0`. The VSCode **cortex-debug** launch config (`D
 
 Numbering follows TA, not the old MissMetal enum: `STORAGE=0, OPERATION=1, RF_TEST=2, BEACON=3, CALIBRATION=4`.
 
-- `APP_MODE_OPERATION`: Sequencer; MissMetal heartbeat (status payload) every `sleep_time_minutes`, BMA400 interrupts disabled.
+- `APP_MODE_OPERATION`: Sequencer; MissMetal heartbeat (port 75 orientation + temperature) every `sleep_time_minutes`, BMA400 interrupts disabled.
 - `APP_MODE_BEACON`: Sequencer; periodic beacon ping plus immediate pings on BMA400 activity / motion-stopped.
 - `APP_MODE_STORAGE`: Sequencer; status payload every scheduled cycle.
 - `APP_MODE_RF_TEST`: CW tone / config-uplink loop (see `RunRfTestLoop`).
@@ -64,7 +64,7 @@ Mode is persisted in EEPROM at `EEPROM_DEVICE_MODE_ADDR` (0x05). Mode and config
 | 0x00 | 1 B | Provisioned flag (0xA6 once on this layout; old MissMetal firmware wrote 0xA5) |
 | 0x01 | 4 B | Unused (was MissMetal's FCntUp) |
 | 0x05 | 1 B | Device mode (`AppMode_t`) |
-| 0x06 | 5 B | AppConfig head (motion_thresh, no_motion_duration_s, sleep_time_minutes) |
+| 0x06 | 5 B | AppConfig head (motion_thresh, activity_duration_ms, sleep_time_minutes) |
 | 0x0B | 2 B | Unused (was idle_sleep_time_minutes) |
 | 0x0D | 2 B | AppConfig schedule_offset_minutes (kept at its old address) |
 | 0x0F | 11 B | RF test config |
@@ -84,9 +84,10 @@ Mode is persisted in EEPROM at `EEPROM_DEVICE_MODE_ADDR` (0x05). Mode and config
 | 66 | Error code |
 | 68 | Beacon (X/Y/Z vibration RMS, 8 mg units) |
 | 69 | Retired: status with the old 9-byte AppConfig |
-| 74 | Status / heartbeat (mode + 7-byte AppConfig) |
 | 70 | RF test config |
 | 73 | Calibration (X/Y/Z vibration RMS, 8 mg units) |
+| 74 | Status (mode + 7-byte AppConfig): boot, config change, time-sync carrier, every cycle in STORAGE |
+| 75 | OPERATION heartbeat: orientation mean X/Y/Z (raw BMA400 counts) + temperature (0.1 °C), int16 LE each |
 
 **Downlink commands (via `app_communication.c`):**
 | CMD | Action |

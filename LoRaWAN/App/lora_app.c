@@ -83,6 +83,8 @@ typedef enum TxEventType_e
 #define DOWNLINK_WAIT_INTERVAL 2500 // ms, time to wait for downlink after sending uplink
 #define LMHANDLER_BUSY_MAX_WAIT (DOWNLINK_WAIT_INTERVAL * 4) // ms, safety cap while draining a multi-NbTrans send (see SendTxData)
 #define CALIBRATION_INTERVAL_MS 3000 // ms, fixed cadence for APP_MODE_CALIBRATION's live accel uplink
+#define ORIENTATION_SAMPLES     8    // reads averaged for the OPERATION measurement (see ReadOrientation)
+#define ORIENTATION_PERIOD_MS   40   // ms between them - one fresh sample at the 25 Hz ODR
 
 /* IWDG monitor (see IwdgCheckTimer/OnIwdgCheckTimerEvent). hiwdg's own
  * hardware timeout (~25.6s, see MX_IWDG_Init) is far shorter than any
@@ -330,7 +332,7 @@ void SyncModeConfiguration(AppMode_t mode);
 	*        once the caller has already confirmed one happened via
 	*        RefreshModeAndConfig: re-arms the wall-clock-aligned schedule
 	*        timer with the new sleep_time_minutes/schedule_offset_minutes,
-	*        and reprograms the BMA400's motion_thresh/no_motion_duration_s
+	*        and reprograms the BMA400's motion_thresh/activity_duration_ms
 	*        registers (restoring whichever GEN1/GEN2 enable state the mode
 	*        calls for, since reprogramming unconditionally re-enables both
 	*        as a side effect). Must be called from every
@@ -596,7 +598,7 @@ static bool ScheduledActionTimerIsPeriodic = false;
 	*        been consumed. The BMA400 is soft-reset in app_accel_init(), so
 	*        its duration timer starts fresh at boot - if the device happens
 	*        to be sitting still while being flashed/tested (the common
-	*        case), GEN1 fires ~no_motion_duration_s after every reboot even
+	*        case), GEN1 fires ~NO_MOTION_DURATION_S after every reboot even
 	*        though nothing meaningful actually changed. Lets
 	*        RunMotionStatusAction suppress just that first notification
 	*        without ignoring genuine no-motion events afterward.
@@ -1570,6 +1572,54 @@ void SendStatusPayload(AppMode_t mode, struct AppConfig_s config)
     SendTxData();
 }
 
+void SendMeasurementPayload(int16_t mean_x, int16_t mean_y, int16_t mean_z, int16_t temperature)
+{
+    AppData.Port = LORAWAN_USER_MEASUREMENT_PORT;
+    memcpy(&AppData.Buffer[0], &mean_x, sizeof(mean_x));
+    memcpy(&AppData.Buffer[2], &mean_y, sizeof(mean_y));
+    memcpy(&AppData.Buffer[4], &mean_z, sizeof(mean_z));
+    memcpy(&AppData.Buffer[6], &temperature, sizeof(temperature));
+    AppData.BufferSize = 8;
+
+    printf("Measurement payload:");
+    for (uint8_t i = 0; i < AppData.BufferSize; i++) {
+        printf(" %02X", AppData.Buffer[i]);
+    }
+    printf("\r\n");
+    SendTxData();
+}
+
+/**
+	* @brief  Orientation of the device: mean of ORIENTATION_SAMPLES single-
+	*         shot reads, ORIENTATION_PERIOD_MS apart (one fresh 25 Hz sample
+	*         each, ~0.3 s in all). Averaging cancels most of the vibration a
+	*         single sample can carry. Keeps the MAC running in between
+	*         (LM_Delay). Writes zeros if no read succeeded.
+	*/
+static void ReadOrientation(int16_t orientation[3])
+{
+	int32_t sum[3] = {0, 0, 0};
+	uint8_t n = 0;
+
+	for (uint8_t i = 0; i < ORIENTATION_SAMPLES; i++) {
+		if (i) {
+			LM_Delay(ORIENTATION_PERIOD_MS, 0);
+		}
+		int16_t x = 0, y = 0, z = 0;
+		if (app_accel_read_orientation(&x, &y, &z) == 0) {	// 0 = BMA400_OK
+			sum[0] += x; sum[1] += y; sum[2] += z;
+			n++;
+		}
+	}
+
+	for (uint8_t axis = 0; axis < 3; axis++) {
+		// Rounded to nearest, symmetric for negative values.
+		orientation[axis] = n ? (int16_t)((sum[axis] + (sum[axis] >= 0 ? n / 2 : -(int32_t)(n / 2))) / n) : 0;
+	}
+	printf("Orientation (mean of %u reads): %d, %d, %d\r\n", (unsigned)n,
+	       orientation[0], orientation[1], orientation[2]);
+}
+
 void SendErrorCode(uint8_t error_code){
 	uint8_t i = 0;
 
@@ -1721,7 +1771,7 @@ static void ApplySyncedConfig(AppMode_t mode, struct AppConfig_s config)
 {
 	ScheduleAction(config.sleep_time_minutes, config.schedule_offset_minutes);
 
-	// motion_thresh/no_motion_duration_s only take effect in the BMA400's own
+	// motion_thresh/activity_duration_ms only take effect in the BMA400's own
 	// registers if reprogrammed - app_get_device_config() reflects a
 	// downlink's new value immediately, but the hardware interrupt
 	// threshold/duration don't follow along on their own (otherwise only set
@@ -1731,8 +1781,8 @@ static void ApplySyncedConfig(AppMode_t mode, struct AppConfig_s config)
 	// re-enable their interrupt as a side effect of reprogramming it, which
 	// would wrongly re-arm one this session had deliberately disarmed (e.g.
 	// GEN1 while a beacon is already still).
-	app_accel_configure_no_motion_interrupt(config.motion_thresh, config.no_motion_duration_s);
-	app_accel_configure_activity_interrupt(config.motion_thresh);
+	app_accel_configure_no_motion_interrupt(config.motion_thresh, NO_MOTION_DURATION_S);
+	app_accel_configure_activity_interrupt(config.motion_thresh, config.activity_duration_ms);
 	SyncModeConfiguration(mode);
 }
 
@@ -1816,9 +1866,21 @@ void RunScheduledAction(void)
 	bool sync_carried = false;
 
 	// Boot (first_run) only syncs time and reports status below - no
-	// beacon ping until the first real scheduled tick.
+	// measurement/beacon ping until the first real scheduled tick.
 	if (!first_run) {
-		if (current_mode == APP_MODE_BEACON) {
+		if (current_mode == APP_MODE_OPERATION) {
+			// MissMetal heartbeat: orientation + temperature.
+			int16_t temperature = 0;
+			if (app_accel_get_temperature(&temperature) != 0) {
+				printf("Error getting temperature\r\n");
+			}
+			int16_t orientation[3];
+			ReadOrientation(orientation);
+			printf("Sending measurement payload (temperature %d dC)\r\n", temperature);
+			SendMeasurementPayload(orientation[0], orientation[1], orientation[2], temperature);
+			LM_Delay(500, 0);
+			sync_carried = sync_due;	// DeviceTimeReq rode on this measurement
+		} else if (current_mode == APP_MODE_BEACON) {
 			// Baseline "still here" ping on the normal scheduled cadence, even
 			// while stationary - RunMotionStatusAction's activity-triggered
 			// ping (immediate, no rate limiting) is what makes it "faster"
@@ -1842,19 +1904,18 @@ void RunScheduledAction(void)
 	// Status (mode+config) is occasional, not sent every cycle: on boot, when
 	// a downlink actually changes mode/config, and whenever a DeviceTimeAns
 	// resync landed - piggybacking on that cadence needs no new timer/state.
-	// STORAGE and OPERATION have no payload of their own (see above), so
-	// their "periodic message" *is* this status payload - OPERATION's is
-	// MissMetal's heartbeat - sent every cycle instead of only on those
-	// occasional triggers.
-	bool status_periodic = (current_mode == APP_MODE_STORAGE)
-	                    || (current_mode == APP_MODE_OPERATION);
+	// STORAGE has no payload of its own (see above), so its "periodic
+	// message" *is* this status payload, sent every cycle instead of only on
+	// those occasional triggers.
+	bool status_periodic = (current_mode == APP_MODE_STORAGE);
 	// A due resync only forces a status payload if nothing above already
-	// carried the DeviceTimeReq (BEACON's periodic ping does).
+	// carried the DeviceTimeReq (OPERATION's measurement and BEACON's
+	// periodic ping do).
 	bool sync_needs_status = sync_due && !sync_carried;
 	if (first_run || config_changed || sync_needs_status || status_periodic) {
 		printf("Sending status payload (%s)\r\n",
 				first_run ? "boot" : config_changed ? "config changed" :
-				sync_needs_status ? "sync" : "periodic heartbeat");
+				sync_needs_status ? "sync" : "storage periodic");
 		SendStatusPayload(current_mode, current_config);
 		LM_Delay(500, 0);
 
