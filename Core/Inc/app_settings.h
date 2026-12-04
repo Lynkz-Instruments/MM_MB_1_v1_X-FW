@@ -37,8 +37,11 @@ struct AppConfig_s {
 };
 #pragma pack()
 
+/* Config limits are realistic ranges for each field. The maximums also stay
+ * below 0xFF / 0xFFFF, which is what erased EEPROM reads back as, so an unset
+ * field falls back to its default. */
 #define MOTION_THRESHOLD_MIN      (1)
-#define MOTION_THRESHOLD_MAX      (100)
+#define MOTION_THRESHOLD_MAX      (250) /* x 8 mg = 2000 mg */
 #define MOTION_THRESHOLD_DEFAULT  (10)
 
 /* GEN2 duration runs at BMA400 FILT1's rate (25Hz ODR, see app_accel_init),
