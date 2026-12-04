@@ -150,7 +150,7 @@ typedef enum TxEventType_e
  * DevEUI-derived delay before that cycle's work starts spreads transmissions
  * out to avoid collisions, while staying negligible against multi-minute
  * scheduling cadences. */
-#define DEV_EUI_OFFSET_SLOT_MS   375 // ~one DR0 uplink airtime (measured ~375 ms on TA)
+#define DEV_EUI_OFFSET_SLOT_MS   575 // ~one DR0 uplink airtime (measured ~375 ms on TA)
 #define DEV_EUI_OFFSET_SLOT_COUNT 3
 
 

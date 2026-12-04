@@ -42,13 +42,13 @@ struct AppConfig_s {
  * field falls back to its default. */
 #define MOTION_THRESHOLD_MIN      (1)
 #define MOTION_THRESHOLD_MAX      (250) /* x 8 mg = 2000 mg */
-#define MOTION_THRESHOLD_DEFAULT  (4)
+#define MOTION_THRESHOLD_DEFAULT  (2)   /* x 8 mg = 16 mg */
 
 /* GEN2 duration runs at BMA400 FILT1's rate (25Hz ODR, see app_accel_init),
  * 40 ms per sample - values are rounded down to a multiple of 40 ms. */
 #define ACTIVITY_DURATION_MIN_MS     (40)    /* one 25Hz sample */
 #define ACTIVITY_DURATION_MAX_MS     (10000)
-#define ACTIVITY_DURATION_DEFAULT_MS (100)    /* two samples - filters single-sample bumps */
+#define ACTIVITY_DURATION_DEFAULT_MS (200)    /* five samples - filters short bumps */
 
 /* BMA400 hysteresis codes (BMA400_HYST_*): 0 = 0 mg, 1 = 24 mg, 2 = 48 mg,
  * 3 = 96 mg. Erased EEPROM (0xFF) is out of range -> default. */
