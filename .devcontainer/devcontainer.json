@@ -9,6 +9,15 @@
         "--device=/dev/ttyACM1"
     ],
 
+    // uv runs the Python tools in tools/ (e.g. uv run missmetal-downlink).
+    // Installed in /usr/local/bin so it's on the PATH of every shell.
+    "postCreateCommand": "curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh",
+    // Own environment per project (.venv-linux), so it doesn't clash with a
+    // .venv created by uv on the Windows host through the shared folder.
+    "containerEnv": {
+        "UV_PROJECT_ENVIRONMENT": ".venv-linux"
+    },
+
     "customizations": {
         "vscode": {
             // Use 'settings' to set *default* container specific settings.json values on container create. 

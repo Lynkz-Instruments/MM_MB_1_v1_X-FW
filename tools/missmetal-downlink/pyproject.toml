@@ -1,0 +1,13 @@
+[project]
+name = "missmetal-downlink"
+version = "0.1.0"
+description = "Builds MissMetal downlink payloads: device config (FPort 161) and device mode (FPort 162)"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+missmetal-downlink = "missmetal_downlink.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

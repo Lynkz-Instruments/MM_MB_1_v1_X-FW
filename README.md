@@ -105,11 +105,12 @@ First boot is detected automatically: if the provisioned flag is absent (erased 
 
 | Port | Command | Action |
 |------|---------|--------|
-| 1 | 0xA1 + 3 bytes | Set device config (`AppConfig_s`: wake_thresh, sleep_time_minutes) |
-| 1 | 0xA2 + 1 byte | Set device mode (`AppMode_t`) |
-| 1 | 0xA3 | Clear the uplink fcnt |
+| 0xA1 (161) | 8 bytes | Set device config (`AppConfig_s`, same layout as the port-74 status): `motion_thresh` (8 mg/LSB), `activity_duration_ms`, `sleep_time_minutes`, `schedule_offset_minutes`, `motion_hyst` (`0`-`3` = 0/24/48/96 mg); all little-endian. A shorter payload is ignored |
+| 0xA2 (162) | 1 byte | Set device mode (`AppMode_t`) |
+| 0xA5 (165) | 11 bytes | Set RF test config (`AppRfTestConfig_s`) |
+| 0xA6 (166) | any | Restart |
 
-Handled in `app_communication.c`.
+Handled in `app_communication.c`. `tools/missmetal-downlink` builds the config and mode payloads (`uv run missmetal-downlink`).
 
 ---
 
