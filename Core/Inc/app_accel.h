@@ -52,9 +52,10 @@ void app_accel_enter_low_power(void);
  * @param  duration_s     How long that stillness must persist before the
  *                        interrupt fires, in seconds (BMA400 hardware
  *                        ceiling is ~655s via its duration counter).
+ * @param  hysteresis     BMA400_HYST_* code, 0-3 = 0/24/48/96 mg.
  * @return 0 on success, negative BMA400 status code on failure.
  */
-int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t duration_s);
+int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t duration_s, uint8_t hysteresis);
 
 /**
  * @brief  Configure and enable the BMA400's generic interrupt 2 for activity
@@ -67,9 +68,10 @@ int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t d
  * @param  duration_ms    How long motion must persist before the interrupt
  *                        fires, in ms - rounded down to whole 25Hz samples
  *                        (40 ms each), minimum one sample.
+ * @param  hysteresis     BMA400_HYST_* code, 0-3 = 0/24/48/96 mg.
  * @return 0 on success, negative BMA400 status code on failure.
  */
-int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg, uint16_t duration_ms);
+int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg, uint16_t duration_ms, uint8_t hysteresis);
 
 /**
  * @brief  Enable or disable generic interrupt 2 (activity) without touching

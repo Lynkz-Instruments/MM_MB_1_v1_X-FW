@@ -89,6 +89,7 @@ int main(void)
     printf("Current device config:\r\n");
     printf("Accel. Threshold (%d * 8mg) = %d mg\r\n", current_config.motion_thresh, current_config.motion_thresh * 8);
     printf("Activity duration: %d ms\r\n", current_config.activity_duration_ms);
+    printf("Hysteresis: %d mg\r\n", HYSTERESIS_MG(current_config.motion_hyst));
     printf("Sleep time: %d min\r\n", current_config.sleep_time_minutes);
 
     rslt = app_accel_init(&hi2c1);
@@ -105,12 +106,12 @@ int main(void)
     }
     printf("Temperature: %d dC\r\n", temperature);
 
-    rslt = app_accel_configure_no_motion_interrupt(current_config.motion_thresh, NO_MOTION_DURATION_S);
+    rslt = app_accel_configure_no_motion_interrupt(current_config.motion_thresh, NO_MOTION_DURATION_S, current_config.motion_hyst);
     if (rslt != 0) {
         printf("Error configuring no-motion interrupt: %d\r\n", rslt);
     }
 
-    rslt = app_accel_configure_activity_interrupt(current_config.motion_thresh, current_config.activity_duration_ms);
+    rslt = app_accel_configure_activity_interrupt(current_config.motion_thresh, current_config.activity_duration_ms, current_config.motion_hyst);
     if (rslt != 0) {
         printf("Error configuring activity interrupt: %d\r\n", rslt);
     }

@@ -172,7 +172,7 @@ static void log_gen_int_readback(const char *name, uint8_t reg)
            (int)(raw[1] & BMA400_GEN_INT_COMB_MSK));
 }
 
-int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t duration_s)
+int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t duration_s, uint8_t hysteresis)
 {
     if (!s_initialized) return BMA400_OK;
 
@@ -187,7 +187,7 @@ int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t d
     int_conf.param.gen_int.criterion_sel = BMA400_INACTIVITY_INT;
     int_conf.param.gen_int.evaluate_axes = BMA400_ALL_AXES_INT;
     int_conf.param.gen_int.ref_update    = BMA400_UPDATE_EVERY_TIME;
-    int_conf.param.gen_int.hysteresis    = BMA400_HYST_24_MG;
+    int_conf.param.gen_int.hysteresis    = hysteresis;
     int_conf.param.gen_int.int_chan      = BMA400_INT_CHANNEL_1;
 
     rslt = bma400_set_sensor_conf(&int_conf, 1, &s_bma);
@@ -207,7 +207,7 @@ int8_t app_accel_configure_no_motion_interrupt(uint8_t threshold_8mg, uint16_t d
     return bma400_enable_interrupt(&int_en, 1, &s_bma);
 }
 
-int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg, uint16_t duration_ms)
+int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg, uint16_t duration_ms, uint8_t hysteresis)
 {
     uint16_t duration_samples = (uint16_t)(((uint32_t)duration_ms * NO_MOTION_INT_SAMPLE_RATE_HZ) / 1000);
     if (duration_samples == 0) duration_samples = 1;
@@ -225,7 +225,7 @@ int8_t app_accel_configure_activity_interrupt(uint8_t threshold_8mg, uint16_t du
     int_conf.param.gen_int.criterion_sel = BMA400_ACTIVITY_INT;
     int_conf.param.gen_int.evaluate_axes = BMA400_ANY_AXES_INT;
     int_conf.param.gen_int.ref_update    = BMA400_UPDATE_EVERY_TIME;
-    int_conf.param.gen_int.hysteresis    = BMA400_HYST_24_MG;
+    int_conf.param.gen_int.hysteresis    = hysteresis;
     int_conf.param.gen_int.int_chan      = BMA400_INT_CHANNEL_1;
 
     rslt = bma400_set_sensor_conf(&int_conf, 1, &s_bma);

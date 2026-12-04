@@ -26,6 +26,7 @@
 #define EEPROM_SCHEDULE_OFFSET_ADDR             0x0D                            // 2 bytes — kept at its original address so existing units don't migrate
 #define EEPROM_RF_TEST_CONFIG_ADDR              0x0F                            // 11 bytes (0x0F-0x19)
 #define EEPROM_LAST_DEVICE_TIME_SYNC_ADDR        0x1A                            // 4 bytes
+#define EEPROM_MOTION_HYST_ADDR                  0x1E                            // 1 byte — AppConfig motion_hyst; never written by older firmware, so 0xFF -> default
 
 /* 0xA6, not 0xA5: the old MissMetal firmware stamped 0xA5 here on its own
  * 3-byte-config layout, so a different value is what tells the two apart
@@ -138,6 +139,9 @@ void app_eeprom_write_config(struct AppConfig_s config)
         rslt = CAT24C32_Write(EEPROM_SCHEDULE_OFFSET_ADDR, (uint8_t *)&config.schedule_offset_minutes,
                               sizeof(config.schedule_offset_minutes));
     }
+    if (rslt == CAT24C32_OK) {
+        rslt = CAT24C32_Write(EEPROM_MOTION_HYST_ADDR, &config.motion_hyst, sizeof(config.motion_hyst));
+    }
     if (rslt != CAT24C32_OK) {
         printf("EEPROM Write Error (Device Config)!\r\n");
         Error_Handler(ERROR_EEPROM_WRITE);
@@ -157,6 +161,9 @@ struct AppConfig_s app_eeprom_read_config(void)
     if (rslt == CAT24C32_OK) {
         rslt = CAT24C32_Read(EEPROM_SCHEDULE_OFFSET_ADDR, (uint8_t *)&config.schedule_offset_minutes,
                              sizeof(config.schedule_offset_minutes));
+    }
+    if (rslt == CAT24C32_OK) {
+        rslt = CAT24C32_Read(EEPROM_MOTION_HYST_ADDR, &config.motion_hyst, sizeof(config.motion_hyst));
     }
     if (rslt != CAT24C32_OK) {
         printf("EEPROM Read Error (Device Config)!\r\n");

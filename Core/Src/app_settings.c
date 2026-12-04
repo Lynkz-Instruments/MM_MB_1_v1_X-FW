@@ -80,7 +80,8 @@ bool app_config_changed(struct AppConfig_s prev, struct AppConfig_s current)
     return prev.motion_thresh != current.motion_thresh ||
            prev.activity_duration_ms != current.activity_duration_ms ||
            prev.sleep_time_minutes != current.sleep_time_minutes ||
-           prev.schedule_offset_minutes != current.schedule_offset_minutes;
+           prev.schedule_offset_minutes != current.schedule_offset_minutes ||
+           prev.motion_hyst != current.motion_hyst;
 }
 
 bool app_rf_test_config_changed(struct AppRfTestConfig_s prev, struct AppRfTestConfig_s current)
@@ -136,6 +137,8 @@ void app_set_device_config(struct AppConfig_s config)
      * for this unsigned field - any uint16_t already satisfies it. */
     if (config.schedule_offset_minutes > SCHEDULE_OFFSET_MAX_MINUTES)
         config.schedule_offset_minutes = SCHEDULE_OFFSET_DEFAULT_MINUTES;
+    if (config.motion_hyst > HYSTERESIS_MAX)
+        config.motion_hyst = HYSTERESIS_DEFAULT;
 
     app_eeprom_write_config(config);
     s_settings_written = true;
@@ -161,6 +164,10 @@ struct AppConfig_s app_get_device_config(void)
     }
     if (config.schedule_offset_minutes > SCHEDULE_OFFSET_MAX_MINUTES) {
         config.schedule_offset_minutes = SCHEDULE_OFFSET_DEFAULT_MINUTES;
+        rewrite = true;
+    }
+    if (config.motion_hyst > HYSTERESIS_MAX) {
+        config.motion_hyst = HYSTERESIS_DEFAULT;
         rewrite = true;
     }
 

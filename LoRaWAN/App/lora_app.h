@@ -142,7 +142,7 @@ extern "C" {
 #define LORAWAN_USER_ERROR_PORT                     66
 #define LORAWAN_USER_BEACON_PORT                    68
 // 69 retired: 9-byte AppConfig_s status (with idle_sleep_time_minutes)
-#define LORAWAN_USER_STATUS_PORT                    74 // mode + 7-byte AppConfig_s
+#define LORAWAN_USER_STATUS_PORT                    74 // mode + 8-byte AppConfig_s
 #define LORAWAN_USER_RF_TEST_PORT                   70
 #define LORAWAN_USER_CALIBRATION_PORT               73
 #define LORAWAN_USER_MEASUREMENT_PORT               75 // orientation + temperature (OPERATION heartbeat)

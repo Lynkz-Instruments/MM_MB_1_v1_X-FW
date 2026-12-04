@@ -24,15 +24,16 @@ typedef enum {
     APP_MODE_MAX
 } AppMode_t;
 
-/* Packed so the 7-byte downlink/status wire format matches the struct exactly
- * (same layout as the OreTag's). motion_thresh/activity_duration_ms are only
- * used in BEACON (OPERATION runs with the BMA400 interrupts off). */
+/* Packed so the 8-byte downlink/status wire format matches the struct exactly.
+ * motion_thresh/activity_duration_ms/motion_hyst are only used in BEACON
+ * (OPERATION runs with the BMA400 interrupts off). */
 #pragma pack(1)
 struct AppConfig_s {
     uint8_t  motion_thresh;           /* BEACON motion threshold, activity and no-motion (1 LSB = 8 mg) */
     uint16_t activity_duration_ms;    /* BEACON: how long motion must last before the activity ping, ms */
     uint16_t sleep_time_minutes;      /* Scheduled action period */
     uint16_t schedule_offset_minutes; /* Wall-clock alignment offset, minutes past midnight UTC */
+    uint8_t  motion_hyst;             /* BEACON GEN1 and GEN2 hysteresis, 0-3 = 0/24/48/96 mg */
 };
 #pragma pack()
 
@@ -45,6 +46,12 @@ struct AppConfig_s {
 #define ACTIVITY_DURATION_MIN_MS     (40)    /* one 25Hz sample */
 #define ACTIVITY_DURATION_MAX_MS     (10000)
 #define ACTIVITY_DURATION_DEFAULT_MS (80)    /* two samples - filters single-sample bumps */
+
+/* BMA400 hysteresis codes (BMA400_HYST_*): 0 = 0 mg, 1 = 24 mg, 2 = 48 mg,
+ * 3 = 96 mg. Erased EEPROM (0xFF) is out of range -> default. */
+#define HYSTERESIS_MAX      (3)
+#define HYSTERESIS_DEFAULT  (1)  /* 24 mg */
+#define HYSTERESIS_MG(code) ((code) == 0 ? 0 : 24 << ((code) - 1))
 
 /* BEACON no-motion (GEN1) duration - fixed, not configurable. */
 #define NO_MOTION_DURATION_S         (5)

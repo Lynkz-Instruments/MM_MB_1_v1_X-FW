@@ -69,6 +69,7 @@ Mode is persisted in EEPROM at `EEPROM_DEVICE_MODE_ADDR` (0x05). Mode and config
 | 0x0D | 2 B | AppConfig schedule_offset_minutes (kept at its old address) |
 | 0x0F | 11 B | RF test config |
 | 0x1A | 4 B | Last DeviceTimeAns sync (Unix seconds) |
+| 0x1E | 1 B | AppConfig motion_hyst (0xFF on older units -> default) |
 
 ### LoRaWAN
 
@@ -86,13 +87,13 @@ Mode is persisted in EEPROM at `EEPROM_DEVICE_MODE_ADDR` (0x05). Mode and config
 | 69 | Retired: status with the old 9-byte AppConfig |
 | 70 | RF test config |
 | 73 | Calibration (X/Y/Z vibration RMS, 8 mg units) |
-| 74 | Status (mode + 7-byte AppConfig): boot, config change, time-sync carrier, every cycle in STORAGE |
+| 74 | Status (mode + 8-byte AppConfig, motion_hyst last): boot, config change, time-sync carrier, every cycle in STORAGE |
 | 75 | OPERATION heartbeat: orientation mean X/Y/Z (raw BMA400 counts) + temperature (0.1 °C), int16 LE each |
 
 **Downlink commands (via `app_communication.c`):**
 | CMD | Action |
 |-----|--------|
-| 0xA1 | Set device config (`AppConfig_s`) |
+| 0xA1 | Set device config (`AppConfig_s`, 8 bytes; shorter payloads are ignored) |
 | 0xA2 | Set device mode (`AppMode_t`) |
 | 0xA5 | Set RF test config |
 | 0xA6 | Restart |

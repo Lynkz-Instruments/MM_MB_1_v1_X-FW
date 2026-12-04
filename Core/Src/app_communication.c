@@ -32,7 +32,7 @@
 #define MAX_COMMAND_BYTE_COUNT    (32)
 
 static void app_comm_process(uint8_t cmd, uint8_t const* data, uint16_t len);
-static void app_comm_set_config(uint8_t * command);
+static void app_comm_set_config(uint8_t * command, uint16_t len);
 static void app_comm_set_device_mode(uint8_t * command);
 static void app_comm_set_rf_test_config(uint8_t * command);
 static void app_comm_restart(void);
@@ -73,7 +73,7 @@ static void app_comm_process(uint8_t cmd, uint8_t const* data, uint16_t len)
 
   switch(cmd){
     case SET_CONFIG_COMMMAND:
-        app_comm_set_config((uint8_t *)command);
+        app_comm_set_config((uint8_t *)command, len);
         break;
     case SET_DEVICE_MODE_COMMAND:
         app_comm_set_device_mode((uint8_t *)command);
@@ -89,9 +89,12 @@ static void app_comm_process(uint8_t cmd, uint8_t const* data, uint16_t len)
     }
 }
 
-static void app_comm_set_config(uint8_t * command)
+static void app_comm_set_config(uint8_t * command, uint16_t len)
 {
   if (command == NULL){return;}
+  // Only the full config is accepted - a shorter one would read its missing
+  // bytes from the zero-filled command buffer as valid values.
+  if (len < sizeof(struct AppConfig_s)){return;}
 
   #if APP_COMMUNICATION_VERBOSE >= 2
   print("Setting configuration.\r\n");
