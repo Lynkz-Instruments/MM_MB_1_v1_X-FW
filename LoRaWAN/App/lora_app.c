@@ -1781,7 +1781,7 @@ static void ApplySyncedConfig(AppMode_t mode, struct AppConfig_s config)
 	// re-enable their interrupt as a side effect of reprogramming it, which
 	// would wrongly re-arm one this session had deliberately disarmed (e.g.
 	// GEN1 while a beacon is already still).
-	app_accel_configure_no_motion_interrupt(config.motion_thresh, NO_MOTION_DURATION_S, config.motion_hyst);
+	app_accel_configure_no_motion_interrupt(config.motion_thresh, NO_MOTION_DURATION_S, NO_MOTION_HYSTERESIS);
 	app_accel_configure_activity_interrupt(config.motion_thresh, config.activity_duration_ms, config.motion_hyst);
 	SyncModeConfiguration(mode);
 }

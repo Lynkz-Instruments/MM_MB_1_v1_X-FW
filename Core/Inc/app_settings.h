@@ -33,7 +33,7 @@ struct AppConfig_s {
     uint16_t activity_duration_ms;    /* BEACON: how long motion must last before the activity ping, ms */
     uint16_t sleep_time_minutes;      /* Scheduled action period */
     uint16_t schedule_offset_minutes; /* Wall-clock alignment offset, minutes past midnight UTC */
-    uint8_t  motion_hyst;             /* BEACON GEN1 and GEN2 hysteresis, 0-3 = 0/24/48/96 mg */
+    uint8_t  motion_hyst;             /* BEACON activity (GEN2) hysteresis, 0-3 = 0/24/48/96 mg */
 };
 #pragma pack()
 
@@ -56,8 +56,9 @@ struct AppConfig_s {
 #define HYSTERESIS_DEFAULT  (0)  /* 0 mg */
 #define HYSTERESIS_MG(code) ((code) == 0 ? 0 : 24 << ((code) - 1))
 
-/* BEACON no-motion (GEN1) duration - fixed, not configurable. */
+/* BEACON no-motion (GEN1) duration and hysteresis - fixed, not configurable. */
 #define NO_MOTION_DURATION_S         (5)
+#define NO_MOTION_HYSTERESIS         (1)    /* 24 mg */
 
 #define SLEEP_TIME_MIN          (1)
 #define SLEEP_TIME_MAX          (10080) /* 7 days */
