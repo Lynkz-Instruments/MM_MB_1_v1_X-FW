@@ -1,6 +1,6 @@
 /**
  * @file    app_settings.c
- * @brief   Device mode and configuration management for the MissMetal sensor node.
+ * @brief   Device mode and configuration management for the OreTag sensor node.
  *
  *  Author: Lynkz Instruments, 2026
  */
@@ -8,42 +8,66 @@
 #include "app_settings.h"
 #include "app_eeprom.h"
 #include <stdio.h>
+#include <string.h>
 
 /* --------------------------------------------------------------------------
- * Frame counter
+ * EEPROM layout conversion
  * -------------------------------------------------------------------------- */
 
-static uint32_t s_fcntup = 0;
-
-void app_fcntup_init(void)
+void app_settings_init(void)
 {
-    if (!app_eeprom_is_provisioned()) {
-        s_fcntup = 0;
-        app_eeprom_write_fcntup(0);
-        app_eeprom_set_provisioned();
-        printf("First boot: FCntUp reset to 0\r\n");
-    } else {
-        s_fcntup = app_eeprom_read_fcntup();
-        printf("FCntUp: %lu\r\n", s_fcntup);
+    if (app_eeprom_is_provisioned()) {
+        return;
     }
+
+    /* The old firmware's stored mode isn't carried over (its numbering
+     * differs) - start in the default mode, like a blank EEPROM. */
+    printf("EEPROM not on the current layout: mode and config reset to defaults\r\n");
+    app_eeprom_write_mode(APP_MODE_OPERATION);
+
+    struct AppConfig_s blank_config;
+    memset(&blank_config, 0xFF, sizeof(blank_config));
+    app_eeprom_write_config(blank_config);
+
+    struct AppRfTestConfig_s blank_rf;
+    memset(&blank_rf, 0xFF, sizeof(blank_rf));
+    app_eeprom_write_rf_test_config(blank_rf);
+
+    app_eeprom_set_provisioned();
 }
 
-void app_fcntup_clear(void)
+/* --------------------------------------------------------------------------
+ * DeviceTimeReq/DeviceTimeAns resync
+ * -------------------------------------------------------------------------- */
+
+void app_set_last_device_time_sync(uint32_t epoch_seconds)
 {
-    s_fcntup = 0;
-    app_eeprom_write_fcntup(s_fcntup);
-    printf("FCntUp cleared to 0\r\n");
+    app_eeprom_write_last_device_time_sync(epoch_seconds);
 }
 
-void app_fcntup_increment_and_save(void)
+uint32_t app_get_last_device_time_sync(void)
 {
-    s_fcntup++;
-    app_eeprom_write_fcntup(s_fcntup);
+    uint32_t epoch = app_eeprom_read_last_device_time_sync();
+
+    /* Blank/erased EEPROM reads back as 0xFFFFFFFF; treat that the same as
+     * 0 (never synced) rather than as a bogus 2106-ish timestamp. */
+    if (epoch == 0xFFFFFFFFUL) {
+        epoch = 0;
+        app_eeprom_write_last_device_time_sync(0);
+    }
+
+    return epoch;
 }
 
-uint32_t app_get_fcntup(void)
+/* Set by app_set_device_mode/app_set_device_config (downlink commands), even
+ * when the value doesn't change - see app_take_settings_written. */
+static bool s_settings_written = false;
+
+bool app_take_settings_written(void)
 {
-    return s_fcntup;
+    bool written = s_settings_written;
+    s_settings_written = false;
+    return written;
 }
 
 bool app_mode_changed(AppMode_t prev, AppMode_t current)
@@ -53,8 +77,11 @@ bool app_mode_changed(AppMode_t prev, AppMode_t current)
 
 bool app_config_changed(struct AppConfig_s prev, struct AppConfig_s current)
 {
-    return prev.wake_thresh != current.wake_thresh ||
-           prev.sleep_time_minutes != current.sleep_time_minutes;
+    return prev.motion_thresh != current.motion_thresh ||
+           prev.activity_duration_ms != current.activity_duration_ms ||
+           prev.sleep_time_minutes != current.sleep_time_minutes ||
+           prev.schedule_offset_minutes != current.schedule_offset_minutes ||
+           prev.motion_hyst != current.motion_hyst;
 }
 
 bool app_rf_test_config_changed(struct AppRfTestConfig_s prev, struct AppRfTestConfig_s current)
@@ -72,18 +99,16 @@ bool app_rf_test_config_changed(struct AppRfTestConfig_s prev, struct AppRfTestC
 void app_set_device_mode(AppMode_t mode)
 {
     if (mode >= APP_MODE_MAX) return;
-    if (mode == APP_MODE_STORAGE) {
-        printf("STORAGE mode not implemented\r\n");
-        return;
-    }
 
+    s_settings_written = true;
     AppMode_t current_mode = app_get_device_mode();
     if (mode != current_mode) {
         app_eeprom_write_mode(mode);
         printf("New device mode: %s\r\n",
-            mode == APP_MODE_OPERATION ? "OPERATION" :
-            mode == APP_MODE_BEACON    ? "BEACON"    :
-            mode == APP_MODE_RF_TEST   ? "RF_TEST"   : "STORAGE");
+            mode == APP_MODE_OPERATION   ? "OPERATION"   :
+            mode == APP_MODE_RF_TEST     ? "RF_TEST"     :
+            mode == APP_MODE_BEACON      ? "BEACON"      :
+            mode == APP_MODE_CALIBRATION ? "CALIBRATION" : "STORAGE");
     }
 }
 
@@ -92,7 +117,7 @@ AppMode_t app_get_device_mode(void)
     uint8_t mode = app_eeprom_read_mode();
 
     /* Clamp uninitialised or out-of-range EEPROM values to OPERATION. */
-    if (mode >= APP_MODE_MAX || mode == APP_MODE_STORAGE) {
+    if (mode >= APP_MODE_MAX) {
         app_eeprom_write_mode(APP_MODE_OPERATION);
         mode = APP_MODE_OPERATION;
     }
@@ -102,12 +127,21 @@ AppMode_t app_get_device_mode(void)
 
 void app_set_device_config(struct AppConfig_s config)
 {
-    if (config.wake_thresh < WAKE_THRESHOLD_MIN || config.wake_thresh > WAKE_THRESHOLD_MAX)
-        config.wake_thresh = WAKE_THRESHOLD_DEFAULT;
+    if (config.motion_thresh < MOTION_THRESHOLD_MIN || config.motion_thresh > MOTION_THRESHOLD_MAX)
+        config.motion_thresh = MOTION_THRESHOLD_DEFAULT;
+    if (config.activity_duration_ms < ACTIVITY_DURATION_MIN_MS || config.activity_duration_ms > ACTIVITY_DURATION_MAX_MS)
+        config.activity_duration_ms = ACTIVITY_DURATION_DEFAULT_MS;
     if (config.sleep_time_minutes < SLEEP_TIME_MIN || config.sleep_time_minutes > SLEEP_TIME_MAX)
         config.sleep_time_minutes = SLEEP_TIME_DEFAULT;
+    /* SCHEDULE_OFFSET_MIN_MINUTES is 0, so no lower-bound check is needed
+     * for this unsigned field - any uint16_t already satisfies it. */
+    if (config.schedule_offset_minutes > SCHEDULE_OFFSET_MAX_MINUTES)
+        config.schedule_offset_minutes = SCHEDULE_OFFSET_DEFAULT_MINUTES;
+    if (config.motion_hyst > HYSTERESIS_MAX)
+        config.motion_hyst = HYSTERESIS_DEFAULT;
 
     app_eeprom_write_config(config);
+    s_settings_written = true;
     printf("New device config set.\r\n");
 }
 
@@ -116,12 +150,24 @@ struct AppConfig_s app_get_device_config(void)
     struct AppConfig_s config = app_eeprom_read_config();
     bool rewrite = false;
 
-    if (config.wake_thresh < WAKE_THRESHOLD_MIN || config.wake_thresh > WAKE_THRESHOLD_MAX) {
-        config.wake_thresh = WAKE_THRESHOLD_DEFAULT;
+    if (config.motion_thresh < MOTION_THRESHOLD_MIN || config.motion_thresh > MOTION_THRESHOLD_MAX) {
+        config.motion_thresh = MOTION_THRESHOLD_DEFAULT;
+        rewrite = true;
+    }
+    if (config.activity_duration_ms < ACTIVITY_DURATION_MIN_MS || config.activity_duration_ms > ACTIVITY_DURATION_MAX_MS) {
+        config.activity_duration_ms = ACTIVITY_DURATION_DEFAULT_MS;
         rewrite = true;
     }
     if (config.sleep_time_minutes < SLEEP_TIME_MIN || config.sleep_time_minutes > SLEEP_TIME_MAX) {
         config.sleep_time_minutes = SLEEP_TIME_DEFAULT;
+        rewrite = true;
+    }
+    if (config.schedule_offset_minutes > SCHEDULE_OFFSET_MAX_MINUTES) {
+        config.schedule_offset_minutes = SCHEDULE_OFFSET_DEFAULT_MINUTES;
+        rewrite = true;
+    }
+    if (config.motion_hyst > HYSTERESIS_MAX) {
+        config.motion_hyst = HYSTERESIS_DEFAULT;
         rewrite = true;
     }
 
@@ -161,7 +207,20 @@ struct AppRfTestConfig_s app_get_rf_test_config(void)
 {
     struct AppRfTestConfig_s config = app_eeprom_read_rf_test_config();
     struct AppRfTestConfig_s before = config;
+
+    /* Blank (erased, all-0xFF) EEPROM: most fields are then out of range and
+     * fall back to defaults below, but power_dbm 0xFF reads as -1 dBm, which
+     * IS in range and would otherwise stick. */
+    const uint8_t *raw = (const uint8_t *)&before;
+    bool blank = true;
+    for (size_t i = 0; i < sizeof(before); i++) {
+        if (raw[i] != 0xFFU) { blank = false; break; }
+    }
+
     rf_test_config_apply_defaults(&config);
+    if (blank) {
+        config.power_dbm = RF_TEST_POWER_DEFAULT_DBM;
+    }
     if (config.frequency_hz != before.frequency_hz ||
         config.power_dbm    != before.power_dbm    ||
         config.bandwidth    != before.bandwidth     ||

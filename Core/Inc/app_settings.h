@@ -1,6 +1,6 @@
 /**
  * @file    app_settings.h
- * @brief   Device mode and configuration management for the MissMetal sensor node.
+ * @brief   Device mode and configuration management for the OreTag sensor node.
  *
  * Owns the AppMode_t and AppConfig_s types and the validated get/set API that
  * backs them with EEPROM persistence.  All callers should go through this API
@@ -18,30 +18,62 @@
 typedef enum {
     APP_MODE_STORAGE = 0,
     APP_MODE_OPERATION,
-    APP_MODE_BEACON,
     APP_MODE_RF_TEST,
+    APP_MODE_BEACON,
+    APP_MODE_CALIBRATION,
     APP_MODE_MAX
 } AppMode_t;
 
-/* Packed so the 3-byte EEPROM layout matches the struct exactly. */
+/* Packed so the 8-byte downlink/status wire format matches the struct exactly.
+ * motion_thresh/activity_duration_ms/motion_hyst are only used in BEACON
+ * (OPERATION runs with the BMA400 interrupts off). */
 #pragma pack(1)
 struct AppConfig_s {
-    uint8_t  wake_thresh;         /* BMA400 wake threshold (1 LSB = 8 mg) */
-    uint16_t sleep_time_minutes;  /* RTC wakeup period */
+    uint8_t  motion_thresh;           /* BEACON motion threshold, activity and no-motion (1 LSB = 8 mg) */
+    uint16_t activity_duration_ms;    /* BEACON: how long motion must last before the activity ping, ms */
+    uint16_t sleep_time_minutes;      /* Scheduled action period */
+    uint16_t schedule_offset_minutes; /* Wall-clock alignment offset, minutes past midnight UTC */
+    uint8_t  motion_hyst;             /* BEACON activity (GEN2) hysteresis, 0-3 = 0/24/48/96 mg */
 };
 #pragma pack()
 
-#define WAKE_THRESHOLD_MIN      (1)
-#define WAKE_THRESHOLD_MAX      (100)
-#define WAKE_THRESHOLD_DEFAULT  (10)
+/* Config limits are realistic ranges for each field. The maximums also stay
+ * below 0xFF / 0xFFFF, which is what erased EEPROM reads back as, so an unset
+ * field falls back to its default. */
+#define MOTION_THRESHOLD_MIN      (1)
+#define MOTION_THRESHOLD_MAX      (250) /* x 8 mg = 2000 mg */
+#define MOTION_THRESHOLD_DEFAULT  (2)   /* x 8 mg = 16 mg */
+
+/* GEN2 duration runs at BMA400 FILT1's rate (25Hz ODR, see app_accel_init),
+ * 40 ms per sample - values are rounded down to a multiple of 40 ms. */
+#define ACTIVITY_DURATION_MIN_MS     (40)    /* one 25Hz sample */
+#define ACTIVITY_DURATION_MAX_MS     (10000)
+#define ACTIVITY_DURATION_DEFAULT_MS (200)    /* five samples - filters short bumps */
+
+/* BMA400 hysteresis codes (BMA400_HYST_*): 0 = 0 mg, 1 = 24 mg, 2 = 48 mg,
+ * 3 = 96 mg. Erased EEPROM (0xFF) is out of range -> default. */
+#define HYSTERESIS_MAX      (3)
+#define HYSTERESIS_DEFAULT  (0)  /* 0 mg */
+#define HYSTERESIS_MG(code) ((code) == 0 ? 0 : 24 << ((code) - 1))
+
+/* BEACON no-motion (GEN1) duration and hysteresis - fixed, not configurable. */
+#define NO_MOTION_DURATION_S         (5)
+#define NO_MOTION_HYSTERESIS         (1)    /* 24 mg */
 
 #define SLEEP_TIME_MIN          (1)
-#define SLEEP_TIME_MAX          (1440)
+#define SLEEP_TIME_MAX          (10080) /* 7 days */
 #define SLEEP_TIME_DEFAULT      (5)
+
+/* Wall-clock alignment offset for the scheduled action, in minutes past
+ * midnight UTC. E.g. sleep_time_minutes=90 with offset=120 wakes at
+ * 02:00/03:30/05:00/... instead of the default 00:00/01:30/03:00/... */
+#define SCHEDULE_OFFSET_MIN_MINUTES     (0)
+#define SCHEDULE_OFFSET_MAX_MINUTES     (1439) /* just under 24h */
+#define SCHEDULE_OFFSET_DEFAULT_MINUTES (0)
 
 /* RF test configuration — persisted independently of AppConfig_s.
  * Packed to 11 bytes; maps directly onto ModParameter_t fields used by
- * RadioSetDefaultConfig().  Stored at EEPROM 0x09–0x13. */
+ * RadioSetDefaultConfig().  Stored at EEPROM 0x0B–0x15 (see app_eeprom.c). */
 #pragma pack(1)
 struct AppRfTestConfig_s {
     uint32_t frequency_hz;  /* carrier frequency in Hz */
@@ -86,8 +118,25 @@ bool app_config_changed(struct AppConfig_s prev, struct AppConfig_s current);
 bool app_rf_test_config_changed(struct AppRfTestConfig_s prev, struct AppRfTestConfig_s current);
 
 /**
- * @brief  Write a validated mode to EEPROM. No-op if mode is out of range or
- *         STORAGE (not yet implemented).
+ * @brief  Return true (once) if a mode or config was set since the last
+ *         call - even to the values already in use - so a downlink command
+ *         is always confirmed with a status payload.
+ */
+bool app_take_settings_written(void);
+
+/**
+ * @brief  One-time EEPROM reset for units not yet on the current layout
+ *         (blank, or written by the old MissMetal firmware). If the
+ *         provisioned flag isn't set: sets the mode to APP_MODE_OPERATION
+ *         (the old stored mode is not carried over), erases the config and
+ *         RF test config to 0xFF (same as a blank EEPROM, so the getters fall
+ *         back to defaults) and stamps the flag. Call once after
+ *         app_eeprom_init(), before reading mode or config.
+ */
+void app_settings_init(void);
+
+/**
+ * @brief  Write a validated mode to EEPROM. No-op if mode is out of range.
  */
 void app_set_device_mode(AppMode_t mode);
 
@@ -122,30 +171,19 @@ void app_set_rf_test_config(struct AppRfTestConfig_s config);
 struct AppRfTestConfig_s app_get_rf_test_config(void);
 
 /* --------------------------------------------------------------------------
- * Frame counter
+ * DeviceTimeReq/DeviceTimeAns resync
  * -------------------------------------------------------------------------- */
 
 /**
- * @brief  Load FCntUp from EEPROM.  Must be called once after app_eeprom_init().
- *         On a blank EEPROM (first boot), resets the counter to 0 and stamps
- *         the provisioned flag so subsequent boots load normally.
+ * @brief  Persist the Unix timestamp (seconds) of the last successful
+ *         DeviceTimeAns sync to EEPROM.
  */
-void app_fcntup_init(void);
+void app_set_last_device_time_sync(uint32_t epoch_seconds);
 
 /**
- * @brief  Clear FCntUp to 0 and persist to EEPROM.  Use with caution, as this
- *         will cause LoRaWAN uplink frame counter desynchronization.
+ * @brief  Read the Unix timestamp of the last successful DeviceTimeAns sync.
+ * @return Stored timestamp, or 0 if the device has never synced.
  */
-void app_fcntup_clear(void);
-
-/**
- * @brief  Increment FCntUp and persist the new value to EEPROM.
- */
-void app_fcntup_increment_and_save(void);
-
-/**
- * @brief  Return the current FCntUp value.
- */
-uint32_t app_get_fcntup(void);
+uint32_t app_get_last_device_time_sync(void);
 
 #endif /* APP_SETTINGS_H */
