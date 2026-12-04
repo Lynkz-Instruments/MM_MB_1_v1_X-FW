@@ -53,7 +53,7 @@ struct AppConfig_s {
 /* BMA400 hysteresis codes (BMA400_HYST_*): 0 = 0 mg, 1 = 24 mg, 2 = 48 mg,
  * 3 = 96 mg. Erased EEPROM (0xFF) is out of range -> default. */
 #define HYSTERESIS_MAX      (3)
-#define HYSTERESIS_DEFAULT  (0)  /* 24 mg */
+#define HYSTERESIS_DEFAULT  (0)  /* 0 mg */
 #define HYSTERESIS_MG(code) ((code) == 0 ? 0 : 24 << ((code) - 1))
 
 /* BEACON no-motion (GEN1) duration - fixed, not configurable. */
